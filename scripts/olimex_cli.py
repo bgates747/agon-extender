@@ -82,6 +82,21 @@ def completion_markers(success, failure):
     return success, failure
 
 
+def report_run_result(captured, command, prompt, success, failure):
+    lines, tail = returned_output(captured, command, prompt)
+    if tail is None or tail.lower() != prompt.lower():
+        return None
+    output = [line for line in lines if line]
+    if any(line.startswith(failure) for line in output):
+        outcome = "failed"
+    elif output and output[-1] == success:
+        outcome = "passed"
+    else:
+        raise CliError("RUN returned without a recognized fixture verdict")
+    return {"outcome": outcome,
+            "output": [line.decode("ascii", "backslashreplace") for line in output]}
+
+
 class Observer:
     def __init__(self, reader, transcript, dispatch):
         self.reader = reader
@@ -184,20 +199,9 @@ class Observer:
         """Prove RUN returned before exposing any report for collection."""
         success, failure = completion_markers(success, failure)
 
-        def complete(data):
-            lines, tail = returned_output(data, command, prompt)
-            if tail is None or tail.lower() != prompt.lower():
-                return None
-            output = [line for line in lines if line]
-            if any(line.startswith(failure) for line in output):
-                outcome = "failed"
-            elif output and output[-1] == success:
-                outcome = "passed"
-            else:
-                raise CliError("RUN returned without a recognized fixture verdict")
-            return {"outcome": outcome,
-                    "output": [line.decode("ascii", "backslashreplace") for line in output]}
-        return self.exchange("run", command, complete, seconds)
+        return self.exchange("run", command,
+                             lambda data: report_run_result(data, command, prompt, success, failure),
+                             seconds)
 
     def run_to_listener(self, batch, seconds, uart_end, listener_status):
         marker = marker_bytes(uart_end["line"])

@@ -7,6 +7,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import secrets
+import stat
 import subprocess
 import sys
 import tempfile
@@ -145,6 +146,54 @@ def validate_report(mode, attempt, witness, remote, archive, validator):
     return {"saved": saved, "owned": True, **verdict, "serial": status}
 
 
+def archive_pc_copy(source, destination):
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    with os.fdopen(os.open(source, flags), "rb") as stream:
+        before = os.fstat(stream.fileno())
+        if not stat.S_ISREG(before.st_mode) or before.st_size > QUOTA:
+            raise ValueError("PC copy must be a regular file within the report size limit")
+        data = stream.read(QUOTA + 1)
+        after = os.fstat(stream.fileno())
+        if (len(data) != before.st_size or after.st_size != before.st_size
+                or after.st_mtime_ns != before.st_mtime_ns or after.st_ctime_ns != before.st_ctime_ns):
+            raise ValueError("PC copy changed during import")
+    with tempfile.NamedTemporaryFile(dir=destination.parent, prefix=".pc-copy-") as staged:
+        staged.write(data)
+        staged.flush()
+        os.fsync(staged.fileno())
+        os.link(staged.name, destination)
+    sync_directory(destination.parent)
+    return {"bytes": len(data), "sha256": sha256(data).hexdigest()}
+
+
+def import_pc_reports(source, output, origin, job, attempt, witness):
+    results = []
+    for index, remote in enumerate(job["results"]):
+        name = PurePosixPath(remote).name
+        entry = output / f"report-{index:02d}"
+        entry.mkdir()
+        sync_directory(output)
+        archive = entry / name
+        try:
+            identity = archive_pc_copy(source / name, archive)
+        except (OSError, ValueError) as error:
+            verdict = {"accepted": False, "reason": f"Unable to archive PC copy: {error}"}
+        else:
+            publish(entry / "archive.json", {"source": "pc-copy", "path": remote,
+                                              "attempt": attempt["token"], **identity,
+                                              "witness": witness["transcript_sha256"]})
+            try:
+                verdict = validate_report(
+                    attempt["mode"], attempt, witness, remote, archive,
+                    lambda file: Lifecycle.run_validator(
+                        job, remote, file, origin / "report-run.json", attempt))
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+                verdict = {"accepted": False, "reason": f"Report validation failed: {error}"}
+        publish(entry / "validation.json", verdict)
+        results.append({"path": remote, "archived": archive.is_file(), **verdict})
+    return results
+
+
 class Lifecycle:
     def __init__(self, bench, owner, binding, *, agon_boot):
         self.bench = bench
@@ -238,7 +287,8 @@ class Lifecycle:
             raise RuntimeError("Unexpected report carrier")
         return receipt
 
-    def run_validator(self, job, remote, archive, witness, attempt):
+    @staticmethod
+    def run_validator(job, remote, archive, witness, attempt):
         spec = job["report_validator"]
         path = Path(spec["path"]).resolve()
         if path.stat().st_size != spec["bytes"] or digest(path) != spec["sha256"]:

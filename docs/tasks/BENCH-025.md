@@ -163,7 +163,7 @@ exact reviewed file list. Neither route includes recursive deletion.
   workload to collect a file, and deletion stays blocked until each file
   has a durable archive, verdict and still-confirmed ownership.
 
-- BENCH-025-007 [ ] Add a host-only import of PC-copied token-v1 reports
+- BENCH-025-007 [x] Add a host-only import of PC-copied token-v1 reports
   from a local directory. Bind the import to the original manifest, joined
   RUN, attempt ID, witnessed save/close and report lengths. Archive and
   validate the copied bytes with the original pinned validator. Provide a
@@ -224,3 +224,28 @@ interfaces. Rollout to the shared checkout follows pilot review.
 Build logs, executable, map, disassembly, test logs and the pinned offline
 example packet are retained under the project's ignored
 `agents/bench-025/offline/` directory.
+
+## PC report import review — November 27
+
+The offline extension follows the approved scope at
+`822f3b525ee2dfc5ab7637c45002ab243d4ad720`. The named token-v1 run can
+defer report collection while retaining the original command-correlated
+MOS evidence. The host importer can also use a joined failed run with
+a complete RUN witness. It binds the original packet, attempt, transcript
+and declared report paths, stores each PC copy in a fresh import directory
+and runs the pinned validator. It records workload and report verdicts
+independently, leaves prior evidence intact and makes no bench calls. See
+the [operator commands](../operations/olimex-bench/REPORT-LIFECYCLE.md).
+
+Offline verification passed 29 report lifecycle, 54 runner, 13 staged client
+and 14 supervisor tests. The existing offline example passed preflight.
+PC import tests cover two reports after a prior host boot, stale tokens,
+missing and truncated reports, a fixture-validator rejection, correct
+reimport in a new directory, a failed workload, changed serial evidence
+and a worker that had not joined. Logs are under `agents/bench-025/offline`.
+
+Stop here for Smith's review. No card, physical slot or pilot was used.
+The lifecycle candidate predates the shared P4-staged UART and offboard
+staging changes. Reconcile those paths before commissioning the pilot.
+Reports without the token-v1 witness retain their existing manual
+validation procedure.

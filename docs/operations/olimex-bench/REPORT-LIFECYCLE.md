@@ -112,3 +112,37 @@ If it is still present, the approved resume fetches that one report for
 comparison before attempting removal. Other transfers remain checksum-free
 and have no readbacks. Stale or unidentified files remain on SD. Use the
 ordinary handback procedure after verification.
+
+## Import reports copied on a PC
+
+For an approved PC collection, pass `--defer-results` to the normal named
+token-v1 `run-ID` command. The runner still records one invocation, its
+save and close messages, and its return to MOS. A successful workload can
+proceed to normal handback with its report collection pending. If live
+collection already failed after a joined run, the importer can also use
+that run's retained witness. Follow the bench stop and handback procedures
+for the physical state.
+
+Copy the declared reports into a separate local directory, with the exact
+basenames for one arm. Use the copy directory as the input to the importer.
+Keep the original job, config, evidence root and any original
+`--reuse-stage` argument. Run from the original runner checkout on the
+Pi. The importer uses the joined process receipts and can run after
+check-in or a Pi restart.
+
+```bash
+.venv/bin/python scripts/olimex_bench.py --job JOB.json --sha256 JOB_SHA256 \
+  --config BENCH.local.json --out ORIGINAL_RUN_EVIDENCE \
+  --import-reports LOCAL_PC_COPY_DIR import-run-ID-01
+```
+
+The importer checks the original MOS transcript and matches each report's
+attempt token and saved length before calling the pinned validator. It
+archives each readable input and records individual verdicts under
+`import-run-ID-01/`, with workload and report verdicts in
+`import-summary.json`. It exits zero only if the original workload passed
+and all reports were accepted. Use a new two-digit suffix for corrected
+copies. The original receipts and earlier imports remain available. An
+import performs no CLI, file-service, mount, deletion or lease action.
+Legacy reports without an attempt token remain subject to their existing
+collection and continuity rules.

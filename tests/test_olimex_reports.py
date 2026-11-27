@@ -3,6 +3,7 @@
 import argparse
 from contextlib import contextmanager
 import io
+import json
 import os
 from pathlib import Path
 import sys
@@ -347,7 +348,7 @@ class Bindings(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Duplicate fixture or result path"):
             olimex_bench.validate_targets({}, [A, A.lower()])
 
-    def test_invoke_dispatches_token_once_and_binds_the_returned_report(self):
+    def test_deferred_invocation_dispatches_once_and_records_pending_reports(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             phase = root / "run-direct"
@@ -367,7 +368,9 @@ class Bindings(unittest.TestCase):
             bench.idle = Mock()
             bench.keyboard = Mock()
             bench.reports = Mock()
-            bench.reports.prepare.return_value = {"token": TOKEN, "mode": "token-v1", "fence": "same"}
+            bench.reports.prepare.return_value = {
+                "token": TOKEN, "mode": "token-v1", "fence": "same", "paths": [A],
+            }
             bench.reports.fence.return_value = "same"
             bench.finish_reports = Mock()
             cursor = b"/ *"
@@ -396,7 +399,7 @@ class Bindings(unittest.TestCase):
 
             bench.type_line = dispatch
             with patch.object(olimex_bench, "open_passive_serial", serial):
-                bench.invoke("run-direct")
+                bench.invoke("run-direct", defer_results=True)
             command = f"RUN &040000 {TOKEN}"
             self.assertEqual([value for value in dispatched if value.startswith("RUN")], [command])
             witness = bench_process.read(phase / "report-run.json")
@@ -405,7 +408,163 @@ class Bindings(unittest.TestCase):
             trace = phase / "results/vdp-usb.bin"
             self.assertGreater(trace.stat().st_size, witness["transcript_bytes"])
             self.assertEqual(reports.run_digest(trace, witness["transcript_bytes"]), witness["transcript_sha256"])
-            bench.finish_reports.assert_called_once()
+            pending = bench_process.read(phase / "reports-pending.json")
+            self.assertEqual(pending, {"attempt": TOKEN, "paths": [A], "collection": "pending-pc-copy"})
+            bench.finish_reports.assert_not_called()
+
+
+class PcImport(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.evidence = self.root / "original"
+        self.origin = self.evidence / "run-direct"
+        self.trace = self.origin / "results/vdp-usb.bin"
+        self.trace.parent.mkdir(parents=True)
+        self.source = self.root / "pc-copies"
+        self.source.mkdir()
+        self.data = HEADER + b"abc"
+        (self.source / "POSE.BIN").write_bytes(self.data)
+        (self.source / "OTHER.BIN").write_bytes(self.data)
+        validator = self.root / "validate.py"
+        validator.write_text(
+            "import json, pathlib, sys\n"
+            "data = pathlib.Path(sys.argv[1]).read_bytes()\n"
+            "witness = json.loads(pathlib.Path(sys.argv[2]).read_text())\n"
+            "valid = (data.endswith(b'abc') and witness['token'] == sys.argv[4]\n"
+            "         and pathlib.Path(sys.argv[3]).name == pathlib.Path(sys.argv[1]).name)\n"
+            "print(json.dumps({'accepted': valid, 'reason': 'fixture validator'}))\n")
+        artifact = self.root / "PROG.BIN"
+        artifact.write_bytes(b"program")
+
+        def pin(path):
+            return {"path": str(path), "bytes": path.stat().st_size, "sha256": reports.digest(path)}
+
+        cwd = str(Path(A).parent)
+        self.job = {"id": "direct", "cwd": cwd, "sd_program": f"{cwd}/PROG.BIN", "address": "040000",
+                    "results": [A, B], "success": "PASS", "failure": "FAIL", "seconds": 1,
+                    "agon": pin(artifact), "report_validator": pin(validator)}
+        self.kit = {"namespace": "pc-import", "firmware": {}, "fixtures": [self.job],
+                    "preserve": {"/autoexec.txt": "0" * 64, "/emos/sdserve.bin": "0" * 64},
+                    "report_lifecycle": {"project": "demo", "fixture": "pose", "mode": "token-v1",
+                                         "firmware": dict.fromkeys(reports.FIRMWARE, "1" * 64)}}
+        self.manifest = self.root / "job.json"
+        self.manifest.write_text(json.dumps(self.kit))
+        reset = self.root / "reset.json"
+        reset.write_text("{}")
+        self.config = self.root / "config.json"
+        # No scheduler, P4 address, serial config or operation lock is available.
+        config = {"reset_config": str(reset), "report_lease_state": "/no-live-lease.json"}
+        self.config.write_text(json.dumps(config))
+        args = argparse.Namespace(out=self.evidence, job=self.manifest, config=self.config,
+                                  sha256=reports.digest(self.manifest))
+        binding = olimex_bench.operation_binding(args, config)
+        phase = "run-direct"
+        argv = olimex_bench.child_argv(args, phase, defer_results=True)
+        bench_process.record(self.origin / "supervisor-started.json",
+                             {"argv": argv, "owner": "owner", "lease": "chat:owner", "phase": phase})
+        bench_process.record(self.origin / "operation-binding.json", binding)
+        bench_process.record(self.origin / "child-started.json",
+                             {"argv": argv, "boot": "previous-host-boot", "start": "10", "pid": 99, "pgid": 99})
+        self.terminal = {"pid": 99, "returncode": 0, "direct_child_joined": True,
+                         "group_terminal": True, "live_group_members": []}
+        self.write_terminal()
+        bench_process.record(self.origin / "complete.json", {"state": "completed"})
+        bench_process.record(self.origin / "report-attempt.json", {
+            "token": TOKEN, "phase": phase, "mode": "token-v1", "paths": [A, B],
+            "binding": binding, "program": self.job["sd_program"], "fixture": pin(artifact)["sha256"],
+        })
+        bench_process.record(self.origin / "reports-pending.json", {
+            "attempt": TOKEN, "paths": [A, B], "collection": "pending-pc-copy",
+        })
+        self.command = f"RUN &040000 {TOKEN}"
+        bench_process.record(self.origin / "dispatch-run.json", {"command": self.command})
+        self.write_witness()
+
+    def write_terminal(self):
+        (self.origin / "child-terminal.json").write_text(json.dumps(self.terminal))
+
+    def write_witness(self, outcome="passed"):
+        output = [save_line(path, len(self.data)) for path in (A, B)]
+        output.append("PASS" if outcome == "passed" else "FAIL workload")
+        prompt = f"{self.job['cwd']} *"
+        prefix = (prompt + self.command + "\r\n" + "\r\n".join(output) + "\r\n" + prompt).encode()
+        self.trace.write_bytes(prefix + b"CD /\r\n/ *")
+        witness = {"outcome": outcome, "output": output, "token": TOKEN, "command": self.command,
+                   "transcript_bytes": len(prefix), "transcript_sha256": reports.run_digest(self.trace, len(prefix))}
+        (self.origin / "report-run.json").write_text(json.dumps(witness))
+
+    def run_import(self, index=1):
+        phase = f"import-run-direct-{index:02d}"
+        argv = ["olimex_bench.py", "--job", str(self.manifest), "--sha256", reports.digest(self.manifest),
+                "--config", str(self.config), "--out", str(self.evidence), "--import-reports",
+                str(self.source), phase]
+        with (patch.object(sys, "argv", argv),
+              patch.object(olimex_bench, "Bench", side_effect=AssertionError("bench access")),
+              patch.object(bench_process, "run", side_effect=AssertionError("physical dispatch"))):
+            code = olimex_bench.main()
+        folder = self.evidence / phase
+        return code, folder, bench_process.read(folder / "import-summary.json")
+
+    def test_import_after_reboot_archives_and_validates_without_bench_or_original_writes(self):
+        original = {path: path.read_bytes() for path in self.origin.rglob("*") if path.is_file()}
+        code, folder, summary = self.run_import()
+        self.assertEqual(code, 0)
+        self.assertTrue(summary["passed"])
+        self.assertEqual(summary["sd_cleanup"], "not-performed")
+        self.assertEqual((folder / "report-00/POSE.BIN").read_bytes(), self.data)
+        self.assertEqual(bench_process.read(folder / "report-00/archive.json")["source"], "pc-copy")
+        self.assertEqual({path: path.read_bytes() for path in original}, original)
+        with self.assertRaises(FileExistsError):
+            self.run_import()
+
+    def test_wrong_attempt_and_missing_output_can_be_corrected_without_losing_evidence(self):
+        stale = b"OLXR1 ffffffffffffffff\nabc"
+        (self.source / "POSE.BIN").write_bytes(stale)
+        (self.source / "OTHER.BIN").unlink()
+        code, folder, summary = self.run_import()
+        self.assertEqual(code, 1)
+        self.assertIn("does not identify", summary["results"][0]["reason"])
+        self.assertFalse(summary["results"][1]["archived"])
+        (self.source / "POSE.BIN").write_bytes(self.data)
+        (self.source / "OTHER.BIN").write_bytes(self.data)
+        self.assertEqual(self.run_import(2)[0], 0)
+        self.assertEqual((folder / "report-00/POSE.BIN").read_bytes(), stale)
+
+    def test_failed_workload_stays_failed_even_if_reports_are_accepted(self):
+        self.terminal["returncode"] = 1
+        self.write_terminal()
+        owner = bench_process.read(self.origin / "supervisor-started.json")
+        bench_process.record(self.origin / "blocked.json", owner)
+        self.write_witness(outcome="failed")
+        code, _, summary = self.run_import()
+        self.assertEqual(code, 1)
+        self.assertTrue(summary["reports_accepted"])
+        self.assertEqual(summary["workload"], "failed")
+
+    def test_correct_token_still_requires_saved_length_and_fixture_verdict(self):
+        (self.source / "POSE.BIN").write_bytes(HEADER + b"bad")
+        (self.source / "OTHER.BIN").write_bytes(HEADER + b"ab")
+        code, _, summary = self.run_import()
+        self.assertEqual(code, 1)
+        self.assertEqual(summary["results"][0]["reason"], "fixture validator")
+        self.assertIn("report length", summary["results"][1]["reason"])
+        self.assertTrue(all(result["archived"] for result in summary["results"]))
+
+    def test_changed_witness_and_unjoined_run_are_refused(self):
+        path = self.origin / "report-run.json"
+        witness = bench_process.read(path)
+        witness["output"] = ["PASS"]
+        path.write_text(json.dumps(witness))
+        with self.assertRaisesRegex(RuntimeError, "witness differs"):
+            self.run_import()
+        self.write_witness()
+        self.terminal["group_terminal"] = False
+        self.write_terminal()
+        with self.assertRaisesRegex(ValueError, "not joined"):
+            self.run_import()
+        self.assertFalse((self.evidence / "import-run-direct-01").exists())
 
 
 if __name__ == "__main__":

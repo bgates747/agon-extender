@@ -17,7 +17,7 @@ from urllib.request import urlopen
 import bench_process
 import olimex_p4_app
 import olimex_reports as reports
-from olimex_cli import Observer, completion_markers
+from olimex_cli import LIMIT, Observer, completion_markers, report_run_result
 from olimex_flash import check_extent, flash_application, mainboard_programmer
 from passive_serial import open_passive_serial
 from reset_agon import status, wait_boot
@@ -524,7 +524,7 @@ class Bench:
         inventory["source"] = "Olimex operator verified write and CLI"
         self.update_inventory(inventory)
 
-    def invoke(self, phase="run"):
+    def invoke(self, phase="run", *, defer_results=False):
         preload = phase == "preload"
         enter_cwd = phase == "enter-cwd"
         human_phase = {"preload": "preload", "enter-cwd": "stage-only"}.get(phase)
@@ -592,11 +592,13 @@ class Bench:
                         raise RuntimeError("Custody or boot changed before RUN")
                     argument = " " + attempt["token"] if attempt["mode"] == "token-v1" else ""
                     command = f"RUN &{job['address']}{argument}"
+                    transcript_start = transcript.tell()
                     witness = observer.run_report(command, prompt, job["success"], job["failure"], job["seconds"])
                     transcript.flush()
                     os.fsync(transcript.fileno())
                     path = output_dir / transcript_file
-                    witness.update(transcript_bytes=path.stat().st_size, transcript_sha256=reports.digest(path),
+                    witness.update(transcript_bytes=path.stat().st_size, transcript_start=transcript_start,
+                                   transcript_sha256=reports.digest(path),
                                    token=attempt["token"], command=command, prompt=prompt.decode("ascii"))
                     reports.publish(self.out / "report-run.json", witness)
                 else:
@@ -606,7 +608,13 @@ class Bench:
                     prompt = observer.change_directory("restore-cwd", entry, prompt)
                 observer.mirror_off(prompt)
 
-        if attempt:
+        if attempt and defer_results:
+            reports.publish(self.out / "reports-pending.json", {
+                "attempt": attempt["token"], "paths": attempt["paths"], "collection": "pending-pc-copy",
+            })
+            if witness["outcome"] != "passed":
+                raise RuntimeError("Fixture failed; report collection is pending")
+        elif attempt:
             self.finish_reports(self.out, job, attempt, witness)
         elif not handoff:
             self.collect_results(job, output_dir, named)
@@ -733,7 +741,7 @@ class Bench:
             restores[component] = folder
         self.handback(restores)
 
-    def perform(self, phase, *, recovery=None, resume_reports=None):
+    def perform(self, phase, *, recovery=None, resume_reports=None, defer_results=False):
         path = Path(self.config["operation_lock"])
         with path.open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -763,7 +771,10 @@ class Bench:
                         "reused_from": self.reuse_stage["source"] if self.reuse_stage else None,
                     })
             elif phase in ("preload", "enter-cwd") or phase in fixture_runs(self.kit):
-                self.invoke(phase)
+                if defer_results:
+                    self.invoke(phase, defer_results=True)
+                else:
+                    self.invoke(phase)
             elif phase == "handback":
                 self.handback()
             else:
@@ -772,12 +783,14 @@ class Bench:
                 self.firmware(component, selection, retry=operation == "retry")
 
 
-def child_argv(args, phase):
+def child_argv(args, phase, *, defer_results=False):
     argv = [sys.executable, str(Path(__file__).resolve()), "--job", str(args.job),
             "--sha256", args.sha256, "--config", str(args.config),
             "--out", str(args.out)]
     if getattr(args, "reuse_stage", None):
         argv += ["--reuse-stage", str(args.reuse_stage)]
+    if defer_results:
+        argv.append("--defer-results")
     return [*argv, f"worker-{phase}"]
 
 
@@ -794,10 +807,12 @@ def runtime_preflight(kit, config):
         raise ValueError("Report lifecycle requires the absolute scheduler state path")
 
 
-def verify_bound_phase(args, phase, owner, binding, *, code=None):
+def verify_bound_phase(args, phase, owner, binding, *, code=None, historical=False):
     folder = args.out / phase
     argv = child_argv(args, phase)
     supervisor = bench_process.read(folder / "supervisor-started.json")
+    if phase.startswith("run-") and supervisor["argv"] == child_argv(args, phase, defer_results=True):
+        argv = supervisor["argv"]
     if (supervisor["owner"] != owner or supervisor["lease"] != f"chat:{owner}"
             or supervisor["phase"] != phase or supervisor["argv"] != argv
             or bench_process.read(folder / "operation-binding.json") != binding):
@@ -811,7 +826,8 @@ def verify_bound_phase(args, phase, owner, binding, *, code=None):
             raise RuntimeError(f"Unbound failure receipt for {phase}")
     elif bench_process.read(folder / "complete.json")["state"] != "completed":
         raise RuntimeError(f"Missing successful completion for {phase}")
-    bench_process.verify_child(folder, argv, expected_returncode=result, allow_interruption=bool(result))
+    bench_process.verify_child(folder, argv, expected_returncode=result,
+                               allow_interruption=bool(result), historical=historical)
     return result
 
 
@@ -848,6 +864,10 @@ def report_resume(args, phase, run, order, kit, owner, binding):
     for prior in resumes[:-1]:
         if verify_bound_phase(args, prior, owner, binding) == 0:
             raise RuntimeError("The report collection already completed")
+    return original_report_run(args, run, kit, binding)
+
+
+def original_report_run(args, run, kit, binding):
     origin = args.out / run
     attempt = bench_process.read(origin / "report-attempt.json")
     witness = bench_process.read(origin / "report-run.json")
@@ -857,11 +877,71 @@ def report_resume(args, phase, run, order, kit, owner, binding):
     command = f"RUN &{job['address']}{argument}"
     if (attempt["phase"] != run or attempt["mode"] != mode or attempt["binding"] != binding
             or attempt["program"] != job["sd_program"] or attempt["fixture"] != job["agon"]["sha256"]
+            or attempt["paths"] != job["results"]
             or not re.fullmatch(reports.TOKEN, attempt["token"]) or witness["token"] != attempt["token"]
             or witness["command"] != command or witness["outcome"] not in ("passed", "failed")
             or bench_process.read(origin / "dispatch-run.json")["command"] != command):
         raise RuntimeError("The original RUN and report attempt do not agree")
     return origin, job, attempt, witness
+
+
+def operation_binding(args, config):
+    binding = {"cwd": str(Path.cwd()), "job_sha256": args.sha256, "config": config,
+               "reset_config_sha256": sha256(Path(config["reset_config"]).read_bytes()).hexdigest()}
+    return {"sha256": sha256(json.dumps(binding, sort_keys=True).encode()).hexdigest()}
+
+
+def import_reports(args, phase, run, kit, config):
+    job = fixture_runs(kit).get(run)
+    if not job or kit.get("report_lifecycle", {}).get("mode") != "token-v1":
+        raise ValueError("PC report import requires the original named token-v1 job")
+    source = args.import_reports.resolve(strict=True)
+    if not source.is_dir():
+        raise ValueError("Use a local directory of reports copied from the SD card")
+    binding = operation_binding(args, config)
+    origin = args.out / run
+    owner = bench_process.read(origin / "supervisor-started.json")["owner"]
+    if args.operator is not None and args.operator != owner:
+        raise RuntimeError("Operator differs from the original run")
+    with (args.out / f".import-{run}.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        code = verify_bound_phase(args, run, owner, binding, historical=True)
+        origin, job, attempt, witness = original_report_run(args, run, kit, binding)
+        if code == 0 and bench_process.read(origin / "reports-pending.json") != {
+            "attempt": attempt["token"], "paths": attempt["paths"], "collection": "pending-pc-copy",
+        }:
+            raise RuntimeError("The original run did not defer report collection")
+        transcript_size = witness["transcript_bytes"]
+        # The prefix includes the setup exchanges and their buffered input.
+        if type(transcript_size) is not int or not 0 < transcript_size <= 16 * LIMIT:
+            raise RuntimeError("Invalid original RUN transcript size")
+        with (origin / "results/vdp-usb.bin").open("rb") as stream:
+            transcript = stream.read(transcript_size)
+        if len(transcript) != transcript_size or sha256(transcript).hexdigest() != witness["transcript_sha256"]:
+            raise RuntimeError("Original RUN transcript differs")
+        prompt = f"{job['cwd']} *".encode("ascii")
+        success, failure = completion_markers(job["success"], job["failure"])
+        start = witness.get("transcript_start", 0)
+        if type(start) is not int or not 0 <= start < transcript_size:
+            raise RuntimeError("Invalid original RUN transcript start")
+        observed = report_run_result(transcript[start:], witness["command"], prompt, success, failure)
+        if observed != {key: witness[key] for key in ("outcome", "output")}:
+            raise RuntimeError("Original RUN witness differs from its UART capture")
+        # Imports have separate, immutable evidence from the physical run or recovery.
+        output = args.out / phase
+        output.mkdir()
+        reports.sync_directory(args.out)
+        results = reports.import_pc_reports(source, output, origin, job, attempt, witness)
+        accepted = all(result["accepted"] for result in results)
+        passed = accepted and witness["outcome"] == "passed"
+        reports.publish(output / "import-summary.json", {
+            "job_sha256": args.sha256, "attempt": attempt["token"], "run": run,
+            "run_exit": code, "workload": witness["outcome"], "reports_accepted": accepted,
+            "passed": passed, "results": results, "sd_cleanup": "not-performed",
+        })
+        print(f"{run} {attempt['token']}: workload={witness['outcome']}, "
+              f"reports={'accepted' if accepted else 'rejected'}; {output / 'import-summary.json'}")
+        return 0 if passed else 1
 
 
 def stage_reuse(args, kit, owner, binding):
@@ -952,6 +1032,10 @@ def main():
     parser.add_argument("--out", type=Path)
     parser.add_argument("--operator", help="The chat holding the open slot")
     parser.add_argument("--reuse-stage", type=Path, help="Original upload evidence root for a lifecycle job")
+    parser.add_argument("--defer-results", action="store_true",
+                        help="Leave a token-v1 run's reports on the card for PC collection")
+    parser.add_argument("--import-reports", type=Path, metavar="PC_COPY_DIR",
+                        help="Validate local PC-copied reports with import-run-ID-NN")
     parser.add_argument("phase")
     args = parser.parse_args()
     raw = args.job.read_bytes()
@@ -962,6 +1046,15 @@ def main():
     config = bench_process.read(args.config) if args.config else None
     if config is not None:
         runtime_preflight(kit, config)
+    import_phase = re.fullmatch(r"import-(run-[a-z][a-z0-9-]{0,23})-(0[1-9]|[1-9][0-9])", args.phase)
+    if import_phase or args.import_reports:
+        if not (import_phase and args.import_reports and args.config and args.out) or args.defer_results:
+            parser.error("PC report import needs --import-reports, --config, --out and import-run-ID-NN")
+        return import_reports(args, args.phase, import_phase[1], kit, config)
+    if args.defer_results and ("report_lifecycle" not in kit
+                               or kit["report_lifecycle"]["mode"] != "token-v1"
+                               or args.phase.removeprefix("worker-") not in fixture_runs(kit)):
+        parser.error("--defer-results requires a named token-v1 report run")
     if args.phase == "preflight":
         print("\n".join(order))
         return 0
@@ -982,12 +1075,9 @@ def main():
     if args.phase != phase:
         folder = args.out / phase
         supervisor = bench_process.read(folder / "supervisor-started.json")
-        if supervisor["argv"] != child_argv(args, phase):
+        if supervisor["argv"] != child_argv(args, phase, defer_results=args.defer_results):
             raise RuntimeError("Worker is missing its supervisor binding")
-        binding = {"cwd": str(Path.cwd()), "job_sha256": args.sha256, "config": config,
-                   "reset_config_sha256": sha256(Path(config["reset_config"]).read_bytes()).hexdigest()}
-        # Retain only the digest of the local binding in evidence.
-        binding = {"sha256": sha256(json.dumps(binding, sort_keys=True).encode()).hexdigest()}
+        binding = operation_binding(args, config)
         bench_process.record(folder / "operation-binding.json", binding)
         bench = Bench(config, kit, folder)
         owner = supervisor["owner"]
@@ -1030,7 +1120,10 @@ def main():
         if retry_phase:
             bench_process.verify_child(args.out / planned, child_argv(args, planned),
                                        expected_returncode=1)
-        bench.perform(phase)
+        if args.defer_results:
+            bench.perform(phase, defer_results=True)
+        else:
+            bench.perform(phase)
         return 0
     if not args.operator:
         parser.error("Physical phases require --operator from the opened chat slot")
@@ -1045,10 +1138,10 @@ def main():
     job = fixture_runs(kit).get(phase)
     seconds = (job["seconds"] + job.get("uart_end", {}).get("seconds", 0) + 210
                if job is not None else bounds.get(phase, 480))
-    if managed and (job is not None or resume):
+    if managed and (job is not None or resume) and not args.defer_results:
         count = len(fixture_runs(kit)[planned]["results"])
         seconds = (job["seconds"] if job is not None else 0) + 150 + count * 690
-    return bench_process.run(child_argv(args, phase), args.out / phase,
+    return bench_process.run(child_argv(args, phase, defer_results=args.defer_results), args.out / phase,
                              seconds, owner=args.operator,
                              lease=f"chat:{args.operator}", phase=phase,
                              next_action="Keep the slot and follow the bench stop procedure.")
