@@ -93,3 +93,7 @@ The passed cycle and check-in are retained under
 qualifies the stock FLASH console witness plus the candidate runtime
 proof and compact stock rollback. The missing structured FLASH result
 and a fully runtime-verified controlled round trip remain open.
+
+The [structured-result investigation](STRUCTURED-RESULT.md) confirms a
+stack overwrite in the exact MOSlet and records the proposed fix and
+next qualification.
