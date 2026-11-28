@@ -11,7 +11,9 @@
 static std::optional<agon::extender::network::messages::ParallelService<agon::extender::network::messages::Runtime>> console_netp;
 #endif
 #include "extender/network/screen_text.hpp"
+#if defined(AGON_EXTENDER_FIRMWARE_PROOF)
 #include "extender/network/firmware_status.hpp"
+#endif
 #if defined(AGON_EXTENDER_TELEMETRY)
 #include "../telemetry/target.hpp"
 #endif
@@ -599,7 +601,9 @@ void runConsole(VDUStreamProcessor *processor) {
           if(used==2 && b!=0){used=0;continue;}
           if(used==3) {
             if(b==CONSOLE_OPCODE)need=3+CONSOLE_SIZE;
+#if defined(AGON_EXTENDER_FIRMWARE_PROOF)
             else if(b==agon::extender::firmware_status::opcode)need=4;
+#endif
 #if defined(AGON_EXTENDER_NETWORK_MESSAGES)
             else if(b==AGON_NET_VDU)need=4;
 #endif
@@ -612,12 +616,14 @@ void runConsole(VDUStreamProcessor *processor) {
             else if(b==0x80 || b==0x81)need=4;
             else {used=0;continue;}
           }
+#if defined(AGON_EXTENDER_FIRMWARE_PROOF)
           if(used==4 && incoming[2]==agon::extender::firmware_status::opcode) {
             if(b<12 || b>agon::extender::firmware_status::maximum) {
               discard=b;used=0;continue;
             }
             need=4+b;
           }
+#endif
 #if defined(AGON_EXTENDER_SD_SERVICE)
           if(used==4 && incoming[2]==0xF6) {
             if(b<SD_HEADER || b>SD_MAX_RECORD) {discard=b;used=0;continue;}
@@ -638,8 +644,10 @@ void runConsole(VDUStreamProcessor *processor) {
 #endif
           if(used==need) {
             if(incoming[2]==CONSOLE_OPCODE)consoleControl(processor,incoming+3);
+#if defined(AGON_EXTENDER_FIRMWARE_PROOF)
             else if(incoming[2]==agon::extender::firmware_status::opcode)
               agon::extender::firmware_status::receive(incoming+4,incoming[3]);
+#endif
 #if defined(AGON_EXTENDER_NETWORK_MESSAGES)
             else if(incoming[2]==AGON_NET_VDU)
               agon::extender::network::messages::submit(incoming+4,incoming[3]);
@@ -657,8 +665,10 @@ void runConsole(VDUStreamProcessor *processor) {
           }
         }
         if((used || discard) && uint32_t(now-partial_at)>=250) {
+#if defined(AGON_EXTENDER_FIRMWARE_PROOF)
           if(used>=3 && incoming[2]==agon::extender::firmware_status::opcode)
             s.fail("incomplete firmware status envelope");
+#endif
 #if defined(AGON_EXTENDER_SD_SERVICE)
           // A partial SD envelope has lost framing; require owned transport
           // recovery instead of interpreting its late body as console input.

@@ -671,6 +671,8 @@ def main() -> None:
     parser.add_argument("--network-parallel", action="store_true", help="NET-004 explicit foreground parallel network carrier; matched EMOS required")
     parser.add_argument("--network-messages", action="store_true", help="Compile experimental admitted application TCP endpoint")
     parser.add_argument("--controller-input", action="store_true", help="Compile candidate controller UDP/admission service; no EMOS delivery")
+    parser.add_argument("--firmware-proof", action="store_true",
+                        help="Compile the opt-in Legacy EMOS firmware-proof mailbox")
     parser.add_argument("--graphics-timing", action="store_true",
                         help="SCROLL-001 matched normal-worker execution counters; diagnostic only")
     parser.add_argument("--tools-path", type=Path, default=TOOLS,
@@ -735,6 +737,10 @@ def main() -> None:
                                          args.display_output, args.render_benchmark_output, args.direct_rgb888, args.hdmi_timing, args.rolling_scanout, args.ppa_scale_320, args.parallel_boot_candidate, args.parallel_probe_candidate, args.parallel_data_check, args.exext_stream, args.indexed_ppa, args.hdmi_link_watch, args.bitmap_fast, args.scroll_fast, args.indexed_frame_snapshot, args.bitmap_lut, args.graphics_timing, args.controller_input, args.parallel_upload_candidate, args.network_messages, args.network_parallel)
     except KeyError:
         parser.error("unknown profile")
+    if args.firmware_proof:
+        if (args.profile, args.board) != ("p4-console", "p4-pc"):
+            parser.error("--firmware-proof requires the Olimex p4-console / p4-pc profile")
+        profile["definitions"].append("AGON_EXTENDER_FIRMWARE_PROOF=1")
     board, board_path = load_board(args.board, args.profile)
     if args.usb_fsls_only and (args.board != "p4-pc" or args.profile != "p4-console"):
         parser.error("--usb-fsls-only requires p4-pc / p4-console")
@@ -1018,6 +1024,7 @@ def main() -> None:
         "graphics_timing": args.graphics_timing,
         "network_messages": args.network_messages,
         "controller_input": args.controller_input,
+        "firmware_proof": args.firmware_proof,
         "parallel_boot_candidate": args.parallel_boot_candidate,
         "parallel_probe_candidate": args.parallel_probe_candidate,
         "parallel_data_check": args.parallel_data_check,

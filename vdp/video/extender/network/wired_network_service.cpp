@@ -5,7 +5,9 @@
 #include "extender/storage/webdav/runtime.hpp"
 #endif
 #include "display_status.hpp"
+#if defined(AGON_EXTENDER_FIRMWARE_PROOF)
 #include "firmware_status.hpp"
+#endif
 #include "screen_text.hpp"
 #include "pair_rle.hpp"
 #include "packed_frame.hpp"
@@ -67,6 +69,7 @@ unsigned take(uint8_t*out) noexcept {return runtime.take(out);}
 #error "PORT-006 requires CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT"
 #endif
 
+#if defined(AGON_EXTENDER_FIRMWARE_PROOF)
 namespace agon::extender::firmware_status {
 namespace {
 portMUX_TYPE mailbox_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -100,6 +103,7 @@ static esp_err_t handle(httpd_req_t *request) {
   return httpd_resp_send(request, response, end - response);
 }
 }  // namespace agon::extender::firmware_status
+#endif
 
 namespace agon::extender::network {
 // Only HTTP task accesses these after startup; one active video connection.
@@ -464,17 +468,21 @@ bool WiredNetworkService::startHttp() noexcept {
   auto const &assets = web::embeddedBrowserAssets();
   HttpVideoConfig options;
 #if defined(AGON_EXTENDER_CONTROLLER_INPUT)
-  options.max_uri_handlers = 29;
+  options.max_uri_handlers = 28;
   // INPUT-004: the controller status formatter reserves1600B before HTTP/libc
   // calls. A4096B httpd stack overflowed in the dual-host initialization trial.
   // Allow2048B additional PSRAM headroom; retain the panic until bench review
   // identifies the original call site and verifies this bounded mitigation.
   options.stack_bytes = 6144;
 #else
-  options.max_uri_handlers = 23;
+  options.max_uri_handlers = 22;
+#endif
+#if defined(AGON_EXTENDER_FIRMWARE_PROOF)
+  ++options.max_uri_handlers;
 #endif
   if (!startServer(assets.data(), assets.size(), options)) return false;
   auto const server = server_.load(std::memory_order_acquire);
+#if defined(AGON_EXTENDER_FIRMWARE_PROOF)
   httpd_uri_t firmware{};
   firmware.uri = "/diagnostics/firmware-status";
   firmware.method = HTTP_GET;
@@ -484,6 +492,7 @@ bool WiredNetworkService::startHttp() noexcept {
     stopHttp();
     return false;
   }
+#endif
 #if defined(AGON_EXTENDER_CONTROLLER_INPUT)
   if(!controller::runtime.routes(server)){
     controller::runtime.stop();
