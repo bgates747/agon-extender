@@ -1,5 +1,9 @@
 # Prepare an Olimex test job
 
+Use the default schema-3 P4-staged UART route for bench file transfers.
+The [current Olimex restrictions](README.md) apply to all job preparation,
+including the use of FLASH for mainboard firmware changes.
+
 Create the fixture and check the job packet before asking for bench time.
 The [Olimex bench procedure](README.md) governs physical checkout and handback.
 
@@ -40,8 +44,10 @@ when reviewing the run.
    the executable's build contract. Pin each input file by path, byte count
    and SHA-256 for local artifact identity. Follow the bench procedure's
    [staging policy](README.md#stage-the-fixtures) for the actual transfer.
-   For routine jobs omit `schema` or set it to `3`. The runner requires
-   PARLIO uploads and downloads with the production `sdserve` listener.
+   For routine jobs omit `schema` or set it to `3`. Both `fixture` and named
+   `fixtures` use P4-staged UART by default. Existing schema-3 jobs with
+   `"transfer": "uart"` use the same route. Use schema 3 and UART while the
+   restriction is in effect.
    Use a fresh SD namespace. For additional files, add an `inputs` array
    under `fixture`, with an `sd_path` and a pinned `source` for each file.
    Obtain the startup and listener hashes from the commissioned bench record.
@@ -49,15 +55,16 @@ when reviewing the run.
    For a custom job, supply only the changed components:
    - For `emos`, provide `candidate_write` and `restore_write`, each a
      complete 128 KiB ROM.
-   - For `mainboard` or `p4`, provide `offset`, `partition_bytes`,
+   - For `mainboard`, use [the FLASH manifest](#mainboard-flash-jobs).
+   - For `p4`, provide `offset`, `partition_bytes`,
      `write_bytes`, `partition_table`, and the `candidate_app`,
      `restore_app`, `candidate_write` and `restore_write` pins.
      The owner supplies the commissioned layout and write extent. Each
      write file contains its application padded to that extent with `0xff`.
 5. Run the bench runner's offline `preflight` from the checkout root.
-   Confirm that it lists the expected phases. Check the staging command
-   against the transfer policy separately. Preflight checks local job inputs
-   and phase selection. Preserve the manifest hash with the job. For a job
+   Confirm that it lists the expected phases. Preflight checks the current
+   transfer and mainboard FLASH restrictions, local inputs, and phase
+   selection. Preserve the manifest hash with the job. For a job
    reserved for the Author to invoke, the packet
    supplies the exact command and uses the bench guide's staging boundary.
 
@@ -91,8 +98,9 @@ sha256sum path/to/job.json
 ```
 
 The production-only example yields `stage`, `run` and `handback`.
-The example uses the default PARLIO path. Stage sends the program once.
-Run retrieves the result once and checks the expected output.
+The runner sends the program through P4 over UART. After the fixture
+returns, it retrieves the result once through P4 over UART and checks the
+expected output.
 
 ## Prepare a paired job with dynamic results
 
@@ -109,8 +117,11 @@ analysis of the report contents.
 For an arm with native UART output that may outlast the application, include
 `"uart_end": {"prefix": "PNT ", "line": "PNT end retained=128", "seconds": 30}`
 with the fixture's actual diagnostic prefix, complete terminator line and
-maximum wait after application return. For timing firmware that shares USB
-UART with MOS's printer mirror, add a `listener_handoff` object with a
+maximum wait after application return. Historical, explicitly admitted
+PARLIO jobs use the pattern below. The current UART-only runner rejects it.
+For timing firmware that shares USB
+UART with MOS's printer mirror, an explicitly admitted `"transfer": "parlio"`
+job supports a `listener_handoff` object with a
 fresh `sd_path` under the arm's directory and a pinned `source` for this
 two-line MOS batch, with CRLF line endings and the job's load address:
 
@@ -159,8 +170,8 @@ preparation, restore, and handback phases.
 ## Check observer and flash dependencies
 
 Use the actual worker interpreter and supply the commissioned config to
-offline preflight. Mainboard app0 and P4 jobs both use standalone esptool
-5.1.0 from the runner's interpreter for programming and paired startup.
+offline preflight. The runner uses standalone esptool 5.1.0 for P4 programming,
+paired startup, and independent read-only mainboard verification after FLASH.
 A manifest-only preflight without the config checks the packet and lists
 phases. When an
 existing adapter uses these operations, call `runtime_preflight(kit, config)`
@@ -194,3 +205,93 @@ Use the local interpreter and commissioned configuration recorded for that
 host. The bench procedure links directly to the component owners' retained
 restore files. The local Olimex v0.3.0 runtime is under
 `dist/production/olimex-parlio-v0.3.0/runtime/`.
+
+## Mainboard FLASH jobs
+
+Use schema 3 and named, automated fixtures with the default UART carrier.
+The Pi starts `EMOS sdserve --fast /` and submits
+whole files to the existing P4 staging worker. P4 exchanges checksum-free
+UART records with the foreground EMOS listener. The Pi retrieves complete
+reports from P4 after the fixture returns to MOS. The staged client rejects
+parallel listener capabilities before submitting any file and records
+the carrier in the completion receipt. Empty files use control records
+only. Omit `listener_handoff`.
+
+For a mainboard-only FLASH job, set these fields under `firmware.mainboard`.
+
+| Field | Value |
+| --- | --- |
+| `method` | `agon-flash` |
+| `candidate_app`, `restore_app` | Raw ESP32 applications, each with `path`, `bytes` and `sha256` |
+| `partition_table` | Commissioned raw partition table with `path`, `bytes` and `sha256` |
+| `candidate_slot`, `restore_slot` | Distinct integers, 0 and 1, in the required order |
+
+Use the normal runner preflight and configuration. Include evidence from
+checkout that the currently selected production app matches `restore_slot`
+and `restore_app`. Use the [current restore pins](README.md#production-restore-images).
+Rebind any prepared packet with stale restore pins before staging and rerun
+preflight. Preserve already-frozen execution evidence. An unresolved current
+image blocks the job. Keep both host app pins in the manifest. The runner
+stages the new app and fixtures and checks the published receipt and file
+metadata of the versioned SD copy for a standard or previous-standard
+restore. Explicit offboard staging keeps the
+paths declared in its evidence. Run `install-mainboard`, the named arms in
+manifest order, `restore-mainboard` and `handback`.
+
+The Pi checks the installed FLASH v1.9 utility over UART. FLASH reads the
+candidate or restore file on the Agon SD card and prints its CRC. The Pi
+compares that small report with the pinned image before sending one `y`.
+The CRC is the verification of a test image's transfer to SD. Never copy the
+whole test image back to the Pi for transfer verification. The Pi requires
+the checksum and reboot messages. After each write it reads the partition table, OTA selector
+and selected application's exact bytes in one bounded USB programmer session
+at 115,200 baud. The Pi closes that session, restarts Agon and proves MOS is
+responsive before publishing the installed identity. The job must explicitly
+cover those independent reads and restarts. Stop and retain custody on the
+first unexpected failure according to the bench procedure.
+
+The UART staging supervisor allows 300 seconds of setup plus 60 seconds per
+file and a transfer allowance at 8,000 B/s, rounded up per file. Treat this
+as a watchdog. Set the Pi service runtime longer than the supervisor's bound
+so it can preserve failure evidence and wake the operator.
+
+### Author-approved offboard SD staging
+
+When Smith stages the card offboard for a named production or Agon Flash
+job, use `--offboard-stage DIR MANIFEST_SHA256 RECEIPT_SHA256` on preflight
+and on every phase. Keep the original job and SHA-256. The directory holds
+`manifest.json` with the original job digest, exact staged-file paths and
+byte/hash pins, absent result paths and preserved-file pins. It also holds
+`verification.json` with the matching job digest, verified file and byte
+counts, the absent result paths, confirmation of sync and confirmation that
+the startup and listener pins matched. Agon Flash jobs also require the
+installed FLASH v1.9 utility pin. The
+operator binds these receipts after Smith confirms the verified card is back
+in the bench.
+
+The standard stage phase admits this proof and the existing verified
+production entry. It sends no files. FLASH and its independent USB
+verification follow the ordinary sequence. Each arm must print its normal
+completion line and return to a fresh command-correlated MOS prompt. Capture
+those witnesses and retain the reports on card for later authorized physical
+collection. Handback uses a fresh MOS command witness, idle transfer status
+and the strict new production restore receipt. This path never starts a P4
+file listener or falls back to a P4 upload or download.
+
+
+## Run and observe without a file-service dependency
+
+Use the same job and evidence root with `--defer-results run-ID` to execute
+one named automated fixture and leave its reports on the card. This option
+may follow ordinary staging. It requires a successful fixture marker and
+a fresh MOS command response. The phase records the expected report paths
+as pending collection. Use the authorized file or offboard collection
+procedure later. A deferred phase cannot use a fixture batch that starts
+its own listener.
+
+Use `verify-mos` with a fresh evidence root for a standalone MOS check under
+the existing slot. Run it when MOS is expected to be at the prompt. It uses
+keyboard input and the passive mainboard UART, and records a fresh command
+response. It sends no request to the P4 file-service endpoints. It supplies
+MOS evidence only. Handback separately verifies idle transfer status,
+closed serial handles and any required firmware restoration before check-in.

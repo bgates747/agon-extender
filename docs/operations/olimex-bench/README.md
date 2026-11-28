@@ -1,5 +1,22 @@
 # Olimex bench checkout through check-in
 
+## Mainboard file transfer default and current restriction
+
+The standard runner uses schema 3 and P4-staged UART for fixture uploads
+and report downloads. Until Smith lifts the UART-only restriction, all
+mainboard file transfers use UART. Preflight rejects legacy and PARLIO
+manifests. Use [offboard staging](AUTHORING.md#author-approved-offboard-sd-staging)
+when Smith has approved a physical SD-card copy. Follow the bench stop
+procedure if a required transfer cannot proceed.
+
+## Temporary mainboard VDP flashing rule
+
+Until Smith lifts this restriction, use only the FLASH utility for mainboard
+VDP and VDPlet firmware changes on Olimex, including restoration. Preflight
+requires `firmware.mainboard.method` to be `agon-flash`. The USB programmer
+may read back a newly written image for verification. If FLASH cannot
+perform the required change, follow the bench stop procedure.
+
 For a new or adapted fixture, start with [Prepare an Olimex test job](AUTHORING.md).
 
 The scheduler
@@ -176,18 +193,21 @@ Explicit offboard-stage packets use their own frozen paths and evidence.
 
 ### Stage the fixtures
 
-The commissioned `olimex_bench.py` runner defaults to schema 3. It starts
-`EMOS sdserve --fast --parallel /` on the matched production stack. P4 sends
-nonempty fixture files to EMOS over PARLIO during staging. EMOS sends
-nonempty result files back to P4 over PARLIO during collection. UART carries
-control records and empty-file operations. The runner records the carrier
-and requires successful transfer completion in both directions.
+Use schema 3 (the default manifest schema) for single and named fixtures.
+Omit `transfer` or set it to `"uart"`. The Pi starts
+`EMOS sdserve --fast /` for staging and collection. The Pi exchanges whole
+files with P4 over HTTP. P4 transfers their payloads to and from EMOS over
+UART, and EMOS accesses the mainboard SD card. The runner records the
+carrier on each completed file transfer and exits the listener after each
+successful phase. Use a fresh SD path for each payload and result.
 
-Skip CRCs, substitute payload digests and verification reads of staged
-contents on both ends. Local input hashes identify the files before the
-job, and the fixture's result checks still determine the test outcome.
-Verify firmware writes independently. If a required parallel capability is
-missing or a transfer or test fails, follow the [stop rule](#stop-on-an-unexpected-problem).
+For ordinary fixture file transfers, use the existing UART protocol with
+no supplemental payload checksums or verification reads. Local input
+hashes identify the files before the job, and the fixture's result checks
+determine the test outcome. For test firmware, use FLASH's on-card CRC to
+verify the file transfer. Verify firmware writes independently. If a
+required capability is missing or a transfer or test fails, follow the
+[stop rule](#stop-on-an-unexpected-problem).
 Arrange a separate, explicit compatibility method in the job packet if
 custom firmware requires one.
 
@@ -288,14 +308,20 @@ job inputs.
 
 | Phase | Operator effect |
 | --- | --- |
-| `stage` | Creates job directories and stages the fixture and assets over PARLIO without routine readbacks. Stages ROM images only for an EMOS job and exits the foreground listener. |
-| `install-mainboard`, `install-p4`, `install-emos` | Run only phases printed by preflight. Write the approved image after confirming its applicable target. Compare the complete write extent. Bring the component back to a verified CLI. |
+| `stage` | Creates job directories and stages fixture and candidate files through P4 over UART by default. For mainboard FLASH jobs it checks the published standard or rollback SD copy before staging. EMOS jobs stage their install and restore files. Exits the foreground listener. |
+| `install-mainboard`, `install-p4`, `install-emos` | Run only phases printed by preflight. Write the approved image after confirming its target. Verify the installed bytes using the method below. Bring the component back to a verified CLI. |
 | `run` | For a job with an operator-started Legacy fixture, witness the CLI, issue one `LOAD` and one `RUN`, then collect the specified result. Each physical phase produces a durable process receipt. |
 | `run-ID` | For a named arm, witness its working directory, issue one `LOAD` and one invocation, and keep the same UART reader open through any configured terminator. Follow the [authoring guide](AUTHORING.md) for a native-UART job with MOS-managed listener handoff. Collect reports in the arm's evidence directory. |
 | `enter-cwd` | If the packet requests it for a `stage-only` human-start job, enter the fixture directory from the manifest and verify MOS returns the exact prompt there. The worker closes its reader and joins before Smith loads and runs the fixture. |
 | `preload` | For a human-start fixture, enter its directory, issue one LOAD, observe the returned prompt and close the reader. After the worker joins, give Smith the packet’s RUN command. |
 | `restore-emos`, `restore-p4`, `restore-mainboard` | Restore only the components the job changed. The same component verification and startup checks apply. |
-| `handback` | Verify CLI, idle transfer services, serial handles and the changed components' restores. The parent records joined worker completion before you send check-in. |
+| `verify-mos` | With a fresh evidence root, independently prove a responsive idle MOS prompt using keyboard input and passive mainboard UART. Uses no P4 file-service endpoint. Does not release the slot. |
+| `handback` | Prove MOS with a fresh command response. Check idle transfer status, free serial handles and the changed components' restores. Handback does not launch a file listener. Require the joined completion before check-in. |
+
+For a named run, `--defer-results run-ID` leaves reports on the card after a
+successful application marker and fresh MOS response. The joined run still
+records collection as pending. Use a separate authorized collection step
+later without invoking the fixture again.
 
 For a `human_start` job, stop after the last install (or stage for a
 production-only job). If the `stage-only` packet requests `enter-cwd`, run it
@@ -310,33 +336,18 @@ phases. A human verdict requires no script or synthetic result file.
 
 ### Firmware methods used by the phase runner
 
-**Use USB esptool by default for mainboard VDPlet.** Run the commissioned
-`install-mainboard` or `restore-mainboard` phase when the job calls for an
-app0 write. The Pi programs the mainboard directly through its USB port.
-Running VDPlet and the SD listener require no special build for that write.
-
-**Use ordinary Agon Flash from SD for authorized mainboard VDP recovery
-after a USB programming failure**, when MOS responds and the running VDP
-supports the stock updater. Preserve the USB failure and follow the stop
-rule before switching methods. Use the installed Agon Flash v1.9 and stage
-the pinned, unpadded application image on the Agon SD card. At MOS, run
-`flash vdp /path/to/image.bin` with lowercase `vdp`. Confirm the updater
-identity and prompt before answering `y`. The running VDP checks the
-transfer, writes the inactive application slot, selects it and reboots
-automatically. Capture the updater's result. Verify the actual selected slot
-and its application bytes, then prove a working MOS prompt and record the
-active slot in inventory. The selected slot can be app1. If the job requires
-app0 specifically, account for the slot change before proceeding.
-
-The separately qualified Agon Flash variant in [BENCH-024](../../tasks/BENCH-024.md)
-adds flash SHA-256 verification before reboot and a separate activation
-command. Use that procedure only with its matching utility and a running
-receiver-enabled VDPlet build. Ordinary `flash vdp` uses the stock updater
-already in the running VDP.
+Use the standard mainboard phases with `firmware.mainboard.method` set to
+`agon-flash`. The Pi stages the pinned candidate over UART and reuses the
+recorded on-card copy for a standard or rollback restore. FLASH v1.9 reports
+the CRC before it writes and selects the alternate slot. The runner verifies
+that selection and the exact application through one bounded read-only USB
+programmer session after each
+write, then restarts Agon and proves MOS responds. The authorized packet must
+cover both read-only sessions and the declared production return slot. See
+[mainboard FLASH jobs](AUTHORING.md#mainboard-flash-jobs) for the manifest.
 
 | Phase | What the Pi operator does |
 | --- | --- |
-| Mainboard VDPlet | Use the runner's standalone esptool 5.1.0 in one classic ESP32 programmer session. Enter ROM at 115,200 baud, verify the MAC, start the stub, and change to 460,800 baud. Verify the partition table and app0 selector, write the job extent at `0x10000` with flash mode, size and frequency set to `keep`, and independently compare the full readback. Hold Agon reset, restart the installed P4 and wait for its boot-pad release. Release Agon reset and prove a working CLI. |
 | Extender VDP | Hold the Agon reset through its commissioned USB RTS circuit. Use stock esptool 5.1.0 on the P4 USB at 460,800 baud. Read the partition table and OTA selector, write app0 at `0x20000` with all three flash settings set to `keep`, and independently compare the written extent. Restart the P4 once and wait for its boot-pad release. Release Agon reset, then prove a working CLI. |
 | EMOS | At the Legacy CLI, run the prepared `FLASH mos … -f` for the staged ROM. Wait for the updater to restart and admit input. Use `SAVE` to read the full 128 KiB ROM, retrieve it from the SD listener, compare it with the requested image and exit the listener. |
 
