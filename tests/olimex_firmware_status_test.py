@@ -1,5 +1,7 @@
 """Offline proof and failure boundaries for the EMOS/P4 firmware relay."""
+from contextlib import contextmanager, nullcontext
 from hashlib import sha256
+from io import BytesIO
 from pathlib import Path
 import struct
 import sys
@@ -51,7 +53,7 @@ class FirmwareStatus(TestCase):
     def test_bad_input_crc_never_confirms_or_starts_write(self):
         target = MagicMock()
         begin = MagicMock()
-        with (patch.object(status, "load_tool"),
+        with (patch.object(status, "load_tool", return_value=nullcontext()),
               patch.object(status, "read_status", return_value=struct.pack("<II", 3, 0)),
               patch.object(status.subprocess, "run") as keys):
             with self.assertRaisesRegex(RuntimeError, "pinned SD input"):
@@ -62,29 +64,70 @@ class FirmwareStatus(TestCase):
     def test_mos_compares_written_crc_and_journals_before_reset(self):
         image = bytes(0x20000)
         expected = crc32(image)
-        for wrong in (False, True):
-            with self.subTest(wrong=wrong), TemporaryDirectory() as folder:
+        cases = {"success": (len(image), expected, 0), "bad crc": (len(image), expected ^ 1, 0),
+                 "write failure": (len(image), expected, 2), "wrong extent": (len(image) - 1, expected, 0)}
+        for case, (extent, actual, error) in cases.items():
+            with self.subTest(case=case), TemporaryDirectory() as folder:
                 target = MagicMock()
                 target.out = Path(folder)
                 target.keyboard.return_value = {"boot": 1}
                 begin = MagicMock()
-                replies = [struct.pack("<II", len(image), expected),
-                           struct.pack("<IIB", len(image), expected ^ wrong, 0)]
-                with (patch.object(status, "load_tool"), patch.object(status, "read_status", side_effect=replies),
+                reader = MagicMock(in_waiting=0)
+                reader.read.side_effect = [b"noise\r\nFLASHMOS1 0000000000000001 ",
+                                           f"{extent:08x} {actual:08x} {error:02x}\r\n".encode()]
+                transcript = BytesIO()
+                observer = status.Observer(reader, transcript, MagicMock())
+
+                @contextmanager
+                def console_capture():
+                    with transcript:
+                        yield observer
+
+                with (patch.object(status, "load_tool", return_value=console_capture()) as load,
+                      patch.object(status.secrets, "randbelow", return_value=0),
+                      patch.object(status, "read_status",
+                                   return_value=struct.pack("<II", len(image), expected)) as p4,
                       patch.object(status.subprocess, "run"), patch.object(status, "wait_boot", return_value={}),
                       patch.object(status, "pulse") as reset):
-                    if wrong:
+                    if case != "success":
                         with self.assertRaisesRegex(RuntimeError, "written MOS ROM CRC"):
                             status.flash_mos(target, "/proof.bin", "/rom.bin", image, begin)
                         reset.assert_not_called()
                     else:
                         def reset_after_journal(config):
                             self.assertTrue((target.out / "write-verified.json").is_file())
+                            self.assertTrue(transcript.closed)
                         reset.side_effect = reset_after_journal
                         self.assertTrue(status.flash_mos(target, "/proof.bin", "/rom.bin", image, begin).is_file())
                         reset.assert_called_once()
+                    load.assert_called_once_with(target, "/proof.bin", "flash-status-tool", keep_console=True)
+                    p4.assert_called_once_with(target, 1, 3, 25)
                     self.assertTrue((target.out / "flash-status-terminal.json").exists())
                     begin.assert_called_once()
+
+    def test_mos_drops_stale_partial_and_duplicate_console_receipts(self):
+        stale = b"FLASHMOS1 0000000000000001 00020000 12345678 00\r\n"
+        fresh = b"FLASHMOS1 0000000000000002 00020000 12345678 00\r\n"
+        self.assertIsNone(status.mos_result(stale + fresh[:-1], 2))
+        self.assertEqual(status.mos_result(stale + fresh, 2), (0x20000, 0x12345678, 0))
+        with self.assertRaisesRegex(RuntimeError, "Duplicate"):
+            status.mos_result(fresh + fresh, 2)
+
+    def test_mos_missing_console_receipt_never_resets(self):
+        image = bytes(0x20000)
+        with TemporaryDirectory() as folder:
+            target = MagicMock()
+            target.out = Path(folder)
+            target.keyboard.return_value = {"boot": 1}
+            observer = MagicMock()
+            observer.receive.side_effect = TimeoutError("Missing receipt")
+            with (patch.object(status, "load_tool", return_value=nullcontext(observer)),
+                  patch.object(status, "read_status", return_value=struct.pack("<II", len(image), crc32(image))),
+                  patch.object(status.subprocess, "run"), patch.object(status, "pulse") as reset):
+                with self.assertRaisesRegex(TimeoutError, "Missing receipt"):
+                    status.flash_mos(target, "/proof.bin", "/rom.bin", image, MagicMock())
+                reset.assert_not_called()
+            self.assertFalse((target.out / "write-verified.json").exists())
 
     def test_runtime_verify_has_no_rom_session_or_implicit_usb_fallback(self):
         with TemporaryDirectory() as folder:

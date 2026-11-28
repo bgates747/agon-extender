@@ -1,7 +1,9 @@
-"""Opt-in Agon FLASH status and runtime proof over the EMOS/P4 relay."""
+"""Opt-in Agon FLASH proof via the MOSlet, P4 and the passive MOS console."""
 
+from contextlib import contextmanager
 from hashlib import sha256
 from pathlib import Path
+import re
 import secrets
 import struct
 import subprocess
@@ -18,11 +20,14 @@ from reset_agon_usb import pulse
 
 ROUTE = "/diagnostics/firmware-status"
 METHOD = "vdplet-runtime-sha256"
-ROM_METHOD = "agon-flash-rom-crc32-p4"
+ROM_METHOD = "agon-flash-rom-crc32-console"
 SLOTS = (0x10000, 0x150000)
 GEOMETRY = (*SLOTS, 0x140000, 0xE000, 0x2000)
-SIZES = {1: 20, 2: 16, 3: 20, 4: 21, 5: 96}
+SIZES = {1: 20, 2: 16, 3: 20, 5: 96}
 LOAD_ADDRESS = "0B0000"
+ROM_LINE = re.compile(
+    rb"(?m)^FLASHMOS1 ([0-9a-f]{16}) ([0-9a-f]{8}) ([0-9a-f]{8}) ([0-9a-f]{2})\r\n"
+)
 
 
 def decode_record(reply):
@@ -68,12 +73,14 @@ def read_status(target, challenge, kind, seconds):
     raise TimeoutError(f"P4 did not return firmware status kind {kind}")
 
 
-def load_tool(target, path, label):
-    # LOAD still needs a command-correlated MOS witness. FLASH outcome is read
-    # from P4 and never inferred from this transcript.
+@contextmanager
+def load_tool(target, path, label, *, keep_console=False):
+    # LOAD needs a command-correlated MOS witness. FLASH emits any MOS write
+    # receipt directly to UART0, independently of the temporary printer mirror.
     decode_record(target.get(ROUTE))
+    suffix = "console" if keep_console else "load"
     with open_passive_serial(target.c["ports"][0], timeout=0.2) as reader:
-        with (target.out / f"{label}-load.bin").open("xb") as capture:
+        with (target.out / f"{label}-{suffix}.bin").open("xb") as capture:
             def dispatch(action, command):
                 target.type_line(f"{label}-{action}", command)
             observer = Observer(reader, capture, dispatch)
@@ -81,48 +88,69 @@ def load_tool(target, path, label):
             prompt = observer.witness("entry")
             observer.quiet_load(f"LOAD {path} &{LOAD_ADDRESS}", prompt)
             observer.mirror_off(prompt)
+            if keep_console:
+                yield observer
+                return
+    yield None
 
 
 def runtime_proof(target, tool, image, slot):
     challenge = secrets.randbelow((1 << 64) - 1) + 1
-    load_tool(target, tool, "runtime-proof-tool")
-    target.type_line("runtime-vdp-proof", f"RUN &{LOAD_ADDRESS} proof {challenge:016x} {len(image):08x}")
+    with load_tool(target, tool, "runtime-proof-tool"):
+        target.type_line("runtime-vdp-proof", f"RUN &{LOAD_ADDRESS} proof {challenge:016x} {len(image):08x}")
     return verify_snapshot(read_status(target, challenge, 5, 25), challenge,
                            slot, len(image), sha256(image).hexdigest())
 
 
-def structured_flash(target, tool, component, sd_path, image, begin):
-    before = target.keyboard()["boot"]
-    challenge = secrets.randbelow((1 << 64) - 1) + 1
-    ready, done = (1, 2) if component == "vdp" else (3, 4)
-    crc = zlib.crc32(image)
-    load_tool(target, tool, "flash-status-tool")
-    target.type_line("flash-status", f"RUN &{LOAD_ADDRESS} record {challenge:016x} {component} {sd_path}")
-    size, card_crc = struct.unpack("<II", read_status(target, challenge, ready, 25))
-    if (size, card_crc) != (len(image), crc):
-        raise RuntimeError("FLASH P4 status did not confirm the pinned SD input")
-    evidence = {"operation": f"{challenge:016x}", "bytes": size, "sd_path": sd_path,
-                "input_crc32": f"{card_crc:08X}", "write_sha256": sha256(image).hexdigest()}
-    record(target.out / "flash-sd-input.json", evidence)
+def mos_result(data, challenge):
+    operation = f"{challenge:016x}".encode("ascii")
+    matches = [match.groups()[1:] for match in ROM_LINE.finditer(data) if match[1] == operation]
+    if len(matches) > 1:
+        raise RuntimeError("Duplicate FLASH MOS ROM CRC receipt")
+    if matches:
+        return tuple(int(field, 16) for field in matches[0])
+
+
+def confirm_write(target, evidence, begin):
     target.keyboard()
     begin()
     record(target.out / "write-intent.json", evidence)
     subprocess.run([sys.executable, str(Path(__file__).with_name("keyboard.py")),
                     "--url", target.url, "--state", str(target.out / "keys-flash-yes.json"),
                     "type", "y"], check=True, timeout=15)
-    result = read_status(target, challenge, done, 125)
-    if component == "vdp":
-        error, slot, reboot = struct.unpack("<HBB", result)
+
+
+def structured_flash(target, tool, component, sd_path, image, begin):
+    before = target.keyboard()["boot"]
+    challenge = secrets.randbelow((1 << 64) - 1) + 1
+    mos = component == "mos"
+    crc = zlib.crc32(image)
+    with load_tool(target, tool, "flash-status-tool", keep_console=mos) as observer:
+        target.type_line("flash-status", f"RUN &{LOAD_ADDRESS} record {challenge:016x} {component} {sd_path}")
+        size, card_crc = struct.unpack("<II", read_status(target, challenge, 3 if mos else 1, 25))
+        if (size, card_crc) != (len(image), crc):
+            raise RuntimeError("FLASH P4 status did not confirm the pinned SD input")
+        evidence = {"operation": f"{challenge:016x}", "bytes": size, "sd_path": sd_path,
+                    "input_crc32": f"{card_crc:08X}", "write_sha256": sha256(image).hexdigest()}
+        record(target.out / "flash-sd-input.json", evidence)
+        if mos:
+            observer.discard_buffered_input()
+        confirm_write(target, evidence, begin)
+        if mos:
+            size, written_crc, error = observer.receive(
+                "FLASH MOS ROM CRC", bytearray(), lambda data: mos_result(data, challenge), 125)
+        else:
+            error, slot, reboot = struct.unpack("<HBB", read_status(target, challenge, 2, 125))
+    if not mos:
         record(target.out / "flash-status-terminal.json",
                evidence | {"receiver_error": error, "slot": slot, "reboot_intended": reboot})
         if error or slot not in (0, 1) or reboot != 1:
             raise RuntimeError("FLASH P4 status did not establish VDP slot selection and reboot intent")
         return before, slot
-    size, written_crc, error = struct.unpack("<IIB", result)
     record(target.out / "flash-status-terminal.json",
            evidence | {"size_written": size, "actual_crc32": f"{written_crc:08X}", "error": error})
     if error or (size, written_crc) != (len(image), crc):
-        raise RuntimeError("FLASH P4 status did not establish the written MOS ROM CRC")
+        raise RuntimeError("Passive USB receipt did not establish the written MOS ROM CRC")
     return before, evidence | {"method": ROM_METHOD, "offset": 0, "crc32": f"{written_crc:08X}"}
 
 
