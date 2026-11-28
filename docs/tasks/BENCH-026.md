@@ -189,12 +189,11 @@ entry points and replacement options. Findings are ready for Smith’s review.
   proof. Keep passive mainboard USB observation for stock FLASH.
   Implementation is deferred.
 
-- **Item 3 — FLASH MOS status. Accepted November 28, 2026.** For tools
-  we control, plan structured FLASH MOS status through EMOS and P4.
-  Capture the CRC result from the programmed ROM before reset, then
-  independently prove fresh MOS after reboot. Preserve the pre-write
-  input CRC and confirmation gate. Keep passive mainboard USB
-  observation for stock FLASH. Implementation is deferred.
+- **Item 3 — FLASH MOS status. Amended November 28, 2026.** Preserve the
+  pre-write input CRC and confirmation gate through the foreground
+  MOSlet and P4. The RAM-linked FLASH writer reports the programmed ROM
+  CRC over passive mainboard USB before the Pi resets Agon and proves
+  fresh MOS. Keep the existing passive observer for stock FLASH.
 
 - **Item 4 — MOS readiness and handback. Retained November 28, 2026.**
   Keep the current command-correlated passive USB witness. Older passive
@@ -228,18 +227,35 @@ entry points and replacement options. Findings are ready for Smith’s review.
   Smith approved offline work and a compact USB checksum for the first
   rollback to the current production image on November 28, 2026.
 
-- BENCH-026-011 [ ] Implement and check the runtime VDP proof offline,
+- BENCH-026-011 [x] Implement and check the runtime VDP proof offline,
   including VDPlet's receiver, the Extender relay and the Pi verifier.
 
-- BENCH-026-012 [ ] Implement and check structured FLASH VDP and MOS
+- BENCH-026-012 [x] Implement and check structured FLASH VDP and MOS
   status offline, including the written-ROM CRC before reset.
 
-- BENCH-026-013 [ ] Implement and check report-based fixture verdicts
+- BENCH-026-013 [x] Implement and check report-based fixture verdicts
   offline, with attempt binding and compatible legacy observers.
 
-- BENCH-026-014 [ ] Reserve priority immediately after Nurples, keeping
+- BENCH-026-014 [x] Reserve priority immediately after Nurples, keeping
   the remaining FIFO order. Prepare the exact candidate, rollback and test
   packet and stop for review before hardware access.
+
+### On-demand MOSlet qualification
+
+Smith approved an on-demand MOSlet, the unchanged production EMOS, and
+passive USB capture of the actual written-ROM CRC before reset. The
+amended contract is published at `9e1270ca1e06cee3aa59851eb3072d9a10f8f80b`.
+The [relay contract](BENCH-026/RELAY.md) describes the reused production
+gateway and the passive USB line. The first physical packet now has
+no EMOS write phases. The original [offline qualification record](BENCH-026/OFFLINE-RESULTS.md)
+retains the superseded firmware packet and the separate report-only pilot.
+The scheduler opened Extender's priority slot after Nurples. Smith reported
+a working EMOS prompt and remote keyboard after his manual SD work.
+
+- BENCH-026-015 [x] Build and qualify the MOSlet, opt-in P4 endpoint,
+  passive MOS CRC parser, and revised first packet offline. Stop for
+  review before bench testing. The [offline qualification](BENCH-026/MOSLET-OFFLINE.md)
+  pins the passed host checks and the exact packet awaiting review.
 
 ### Install a new VDP when the previous write is unverified
 
