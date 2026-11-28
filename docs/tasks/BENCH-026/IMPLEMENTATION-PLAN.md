@@ -2,11 +2,13 @@
 
 Keep Agon FLASH as the writer. Controlled VDP builds will prove the new
 application and selected slot while running. Controlled FLASH tools will
-report write progress and outcome through EMOS and P4. A fixture can use
+report VDP write progress and outcome through the existing EMOS and P4
+transport. The Pi captures the written MOS ROM CRC over passive USB. A fixture can use
 its own run-bound report for its verdict while the Pi still observes MOS
 commands and native diagnostics. Smith approved this plan on November 28,
-2026, for offline implementation and qualification. Physical testing stops
-at the ready-to-run packet.
+2026, for offline implementation and qualification. Smith selected an
+on-demand MOSlet and retained the exact production EMOS. The amended
+scope ends at the offline packet review before any bench testing.
 
 The Extender agent owns integration, the Pi runner, and eventual bench
 qualification. The assignments below follow the component ownership
@@ -18,15 +20,17 @@ continues to govern operations until a qualified change is published.
 
 **Owners.** VDPlet owns the read-only query on the mainboard ESP32 in
 `agon-vdplet`, including a candidate and a proposed production return build.
-Extender owns the eZ80 relay in `agon-emos`, the ESP32-P4 endpoint and the Pi
-verifier in `agon-extender`.
+Extender owns the foreground eZ80 MOSlet in `agon-flash`, the ESP32-P4
+endpoint and the Pi verifier in `agon-extender`.
 
-The Pi sends one versioned, challenge-bound request to P4. P4 relays it over
-the interboard UART to EMOS, which queries the mainboard ESP32 over the
+The Pi invokes the MOSlet from the EMOS prompt using the P4 keyboard.
+The MOSlet queries the mainboard ESP32 through production EMOS over the
 onboard UART using the supported Legacy route. The ESP32 validates the
 requested application extent against the running partition, computes SHA-256
 over the installed flash bytes, and returns the challenge, VDP boot identity,
-range, digest, configured boot slot and actual running slot. The Pi compares
+range, digest, configured boot slot and actual running slot. The MOSlet
+forwards the response via the existing foreground `ext.sdlink` gateway
+over the interboard UART to P4, which exposes it to the Pi. The Pi compares
 the reply with the exact pinned host image and the job's slot expectation.
 When FLASH chose the slot, record the slot from the fresh reply and require
 the two reported slots to agree. No identification or backup of the
@@ -46,8 +50,8 @@ is precedent for local hashing and boot/slot reporting.
 
 ## 2. Report FLASH VDP confirmation and outcome
 
-**Owners.** Extender owns the maintained Agon Flash utility fork, EMOS
-status relay, P4 endpoint and Pi phase. VDPlet owns any mainboard updater
+**Owners.** Extender owns the maintained Agon Flash utility fork, foreground
+MOSlet, P4 endpoint and Pi phase. VDPlet owns any mainboard updater
 status needed to distinguish the receiver's outcome from the sender's
 progress.
 
@@ -69,24 +73,25 @@ stock FLASH. [Current FLASH VDP observer](../../../scripts/olimex_vdp_ota.py)
 
 ## 3. Report FLASH MOS write verification
 
-**Owners.** Extender owns the FLASH utility in `agon-flash`, the EMOS relay
-in `agon-emos`, the shared P4 status endpoint and the Pi runner. The eZ80
+**Owners.** Extender owns the FLASH utility in `agon-flash` and the Pi
+runner. The eZ80
 utility remains responsible for writing and checking the eZ80 ROM.
 
 Reuse item 2's operation ID, CRC confirmation and status framing. The
-utility reports the CRC of the actual programmed ROM over the pinned write
-extent. P4 captures that record for the Pi before reset, and the Pi compares
-it with the expected CRC. After the deliberate restart, the Pi independently
-proves fresh MOS using the current readiness witness. Keep passive USB
-observation when using stock FLASH.
+MOSlet reports the expected input CRC through the same P4 endpoint. The
+MOSlet releases the EMOS gateway before erasing ROM. The RAM-resident
+writer calculates CRC32 over the actual programmed ROM and prints the
+operation, length, CRC and outcome using the existing FLASH console output.
+The Pi listens over passive USB, compares and saves the CRC before issuing
+the deliberate RTS restart, then proves fresh MOS. Keep the existing
+passive observer for stock FLASH.
 
 **Acceptance.** Offline, cover a correct input followed by a bad ROM CRC,
 failed ROM write, missing terminal status, or a stale status from another
-operation. A reboot or a prompt alone cannot close a write receipt. On
-Olimex, install and restore an identified EMOS build. Retain the pre-write
-and actual post-write CRCs, their operation bindings, and a fresh command
-response after each reboot. Measure the EMOS ROM and SRAM delta against the
-pinned entry build and verify both fit. [Current FLASH MOS observer](../../../scripts/olimex_flash.py)
+operation. Require a complete line and save the matched record before RTS.
+The first physical packet leaves the production EMOS ROM installed. The
+post-write path awaits its own authorized MOS write for physical
+qualification. [Current FLASH MOS observer](../../../scripts/olimex_flash.py)
 
 ## 5. Score fixtures from their own reports
 
@@ -133,7 +138,9 @@ responsive MOS prompt after completion. [Current fixture runner](../../../script
    the production image, the compact proof and a fresh MOS witness as an
    explicit rollback leg. Normal verification of controlled builds uses
    the runtime query. Qualify a full controlled round trip with both
-   query-enabled images before adoption. Extender requests priority
+   query-enabled images before adoption. Install the test P4 build for the
+   relay and restore the pinned production P4 at handback. The first packet
+   has no EMOS firmware phases and installs nothing resident. Extender requests priority
    immediately after Nurples, preserving the remaining queue order.
    The reservation is for later testing. Report the offline evidence
    before using the bench.
