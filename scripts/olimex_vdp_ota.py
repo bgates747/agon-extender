@@ -138,6 +138,10 @@ def selected_slot(selector):
 def require_image(verification, spec, selection, *, allow_padded=False):
     app = spec[f"{selection}_app"]
     slot = spec[f"{selection}_slot"]
+    if slot is None:
+        slot = verification.get("slot")
+    if type(slot) is not int or slot not in SLOTS:
+        raise RuntimeError(f"Independent proof has no valid {selection} OTA slot")
     if (verification.get("component") != "native_vdp" or verification.get("slot") != slot
             or verification.get("address") != hex(SLOTS[slot])
             or verification.get("sha256") != app["sha256"] or verification.get("bytes") != app["bytes"]
@@ -187,13 +191,18 @@ def installed(inventory, spec, selection, *, receipt_path=None, allow_padded=Fal
             or Path(verification["verification_receipt"]).resolve() != path
             or any(verification.get(key) != entry.get(key) for key in fields)):
         raise RuntimeError("Selected image evidence disagrees with firmware inventory")
+    verified_companions(inventory)
+    return verification
+
+
+def verified_companions(inventory):
     for role, field in COMPANIONS.items():
         companion = inventory[role]
         proof = read(companion["verification_receipt"])
         if (companion["sha256"] != inventory["components"][field]
                 or proof["sha256"] != companion["sha256"] or proof["boot_cli_ready"] is not True):
             raise RuntimeError(f"Bench companion {role} lacks matching verification")
-    return verification
+    return companion_pins(inventory)
 
 
 def companion_pins(inventory):
@@ -281,7 +290,7 @@ def invoke_flash(target, selection, app, begin, *, expected_crc, cached_path=Non
 
 def app_digest(target, slot, table, image):
     """Verify the selected raw extent with a 16-byte ESP32 flash digest reply."""
-    if slot not in SLOTS or not 0 < len(image) <= CAPACITY:
+    if (slot is not None and slot not in SLOTS) or not 0 < len(image) <= CAPACITY:
         raise ValueError("Invalid mainboard slot or application extent")
     before = target.keyboard()["boot"]
     rom = mainboard_rom()(target.c["ports"][0], 115200)
@@ -298,8 +307,9 @@ def app_digest(target, slot, table, image):
         selector = stub.read_flash(SELECTOR, 0x2000)
         (target.out / "ota-selector.bin").write_bytes(selector)
         actual_slot = selected_slot(selector)
-        if actual_slot != slot:
+        if slot is not None and actual_slot != slot:
             raise RuntimeError(f"FLASH selected app{actual_slot}, expected app{slot}")
+        slot = actual_slot
         address = SLOTS[slot]
         proof = {
             "slot": slot, "address": hex(address), "bytes": len(image),

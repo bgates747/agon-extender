@@ -251,13 +251,23 @@ Use the normal runner preflight and configuration. Include evidence from
 checkout that the currently selected production app matches `restore_slot`
 and `restore_app`. Use the [current restore pins](README.md#production-restore-images).
 Rebind any prepared packet with stale restore pins before staging and rerun
-preflight. Preserve already-frozen execution evidence. An unresolved current
-image blocks the job. Keep both host app pins in the manifest. The runner
+preflight. Preserve already-frozen execution evidence. Keep both host app pins
+in the manifest. The runner
 stages the new app and fixtures and checks the published receipt and file
 metadata of the versioned SD copy for a standard or previous-standard
 restore. Explicit offboard staging keeps the
 paths declared in its evidence. Run `install-mainboard`, the named arms in
 manifest order, `restore-mainboard` and `handback`.
+
+A newly authorized mainboard reflash does not require identifying, reading or
+backing up the old application. When a pending Agon FLASH prevents the usual
+fixed-slot entry, use `--replace-unverified-mainboard` with a verified offboard
+mainboard-only packet. Use the same option for preflight and each phase.
+Keep the existing job and staging pins. FLASH selects the alternate OTA
+slot. The runner identifies and checks the new candidate in that slot, then
+requires the pinned production app in the opposite slot at restore. Read
+the actual slots from the new verification receipts. The operator needs
+a working MOS prompt and the usual FLASH CRC, reboot and new-image checks.
 
 The Pi uses the commissioned FLASH v1.9 identity and checks its SD metadata.
 FLASH reads the candidate or restore file on the Agon SD card and prints its

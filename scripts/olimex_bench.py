@@ -469,11 +469,17 @@ class Bench:
 
         if ota := olimex_vdp_ota.spec_for(self.kit):
             inventory = bench_process.read(self.config["inventory"])
-            verified = olimex_vdp_ota.installed(inventory, ota, "restore", allow_padded=True)
-            bench_process.record(self.out / "flash-entry.json", {
-                "verification_receipt": verified["verification_receipt"],
-                "companions": olimex_vdp_ota.companion_pins(inventory),
-            })
+            if ota["candidate_slot"] is None:
+                pending = inventory.get("pending_operation")
+                if not pending or (pending.get("component"), pending.get("method")) != (
+                        "native_vdp", "agon-flash-v1.9"):
+                    raise RuntimeError("Direct replacement requires a pending mainboard FLASH")
+                entry = {"supersedes": pending, "companions": olimex_vdp_ota.verified_companions(inventory)}
+            else:
+                verified = olimex_vdp_ota.installed(inventory, ota, "restore", allow_padded=True)
+                entry = {"verification_receipt": verified["verification_receipt"],
+                         "companions": olimex_vdp_ota.companion_pins(inventory)}
+            bench_process.record(self.out / "flash-entry.json", entry)
             if not self.offboard:
                 for selection in ("candidate", "restore"):
                     app = ota[f"{selection}_app"]
@@ -704,12 +710,21 @@ class Bench:
     def firmware_ota(self, spec, selection, root):
         inventory = bench_process.read(self.config["inventory"])
         entry = bench_process.read(root / "stage" / "flash-entry.json")
-        previous = "restore" if selection == "candidate" else "candidate"
-        previous_receipt = (Path(entry["verification_receipt"]) if previous == "restore"
-                            else root / "install-mainboard" / "independent-verification.json")
-        olimex_vdp_ota.installed(inventory, spec, previous, receipt_path=previous_receipt,
-                                 allow_padded=selection == "candidate")
-        if entry["companions"] != olimex_vdp_ota.companion_pins(inventory):
+        replacing = spec["candidate_slot"] is None
+        if replacing and selection == "candidate":
+            if entry["supersedes"] != inventory.get("pending_operation"):
+                raise RuntimeError("The pending mainboard FLASH changed after staging")
+            companions = olimex_vdp_ota.verified_companions(inventory)
+        else:
+            previous = "restore" if selection == "candidate" else "candidate"
+            previous_receipt = (Path(entry["verification_receipt"]) if previous == "restore"
+                                else root / "install-mainboard" / "independent-verification.json")
+            prior = olimex_vdp_ota.installed(inventory, spec, previous, receipt_path=previous_receipt,
+                                            allow_padded=selection == "candidate")
+            companions = olimex_vdp_ota.companion_pins(inventory)
+            if replacing:
+                spec = {**spec, "restore_slot": 1 - prior["slot"]}
+        if entry["companions"] != companions:
             raise RuntimeError("The production P4 or EMOS identity changed after staging")
         app = spec[f"{selection}_app"]
         image = pinned(app)
@@ -728,10 +743,13 @@ class Bench:
                 "write_sha256": app["sha256"], "method": "agon-flash-v1.9", "slot": slot,
                 "recorded_epoch": time.time(),
             }
+            if replacing and selection == "candidate":
+                inventory["pending_operation"]["supersedes"] = entry["supersedes"]["operation"]
             inventory["ready_claim"] = False
             self.update_inventory(inventory)
 
         selected, boot = olimex_vdp_ota.replace(self, spec, selection, image, table, begin)
+        slot = selected["slot"]
         if bench_process.read(self.config["inventory"]) != inventory:
             raise RuntimeError("Firmware inventory changed during FLASH verification")
         receipt_path = self.out / "independent-verification.json"
@@ -907,11 +925,13 @@ class Bench:
         if inventory.get("pending_operation"):
             raise RuntimeError("Firmware is still pending reconciliation")
         ota = olimex_vdp_ota.spec_for(self.kit)
+        production_slot = None
         for component, spec in self.kit["firmware"].items():
             if spec is ota:
                 receipt = restores.get(component)
-                olimex_vdp_ota.installed(inventory, ota, "restore", receipt_path=(
+                verified = olimex_vdp_ota.installed(inventory, ota, "restore", receipt_path=(
                     receipt / "independent-verification.json" if receipt is not None else None))
+                production_slot = verified["slot"]
                 continue
             role, hash_field = INVENTORY[component]
             expected = spec.get("restore_app", spec["restore_write"])["sha256"]
@@ -927,7 +947,7 @@ class Bench:
             "working_legacy_cli": True, "keyboard": self.keyboard(),
             "listener_offline": True, "staged_transfer_idle": True, "serial_handles_free": True,
             "production_restores": list(restores),
-            **({"production_mainboard_slot": ota["restore_slot"]} if ota else {}),
+            **({"production_mainboard_slot": production_slot} if ota else {}),
         })
         if self.kit["firmware"]:
             inventory["ready_claim"] = True
@@ -1020,6 +1040,8 @@ def child_argv(args, phase, *, defer_results=False):
             "--sha256", args.sha256, "--config", str(args.config), "--out", str(args.out)]
     if option := getattr(args, "offboard_stage", None):
         argv.extend(("--offboard-stage", *option))
+    if getattr(args, "replace_unverified_mainboard", False):
+        argv.append("--replace-unverified-mainboard")
     if defer_results:
         argv.append("--defer-results")
     return [*argv, f"worker-{phase}"]
@@ -1106,6 +1128,8 @@ def main():
     parser.add_argument("--out", type=Path)
     parser.add_argument("--offboard-stage", nargs=3, metavar=("DIR", "MANIFEST_SHA256", "RECEIPT_SHA256"),
                         help="Use pinned physical SD staging evidence and retain reports on card")
+    parser.add_argument("--replace-unverified-mainboard", action="store_true",
+                        help="Replace a pending Agon FLASH using a verified offboard mainboard-only job")
     parser.add_argument("--defer-results", action="store_true",
                         help="For this named run, prove MOS return and leave the reports on card")
     parser.add_argument("--operator", help="The chat holding the open slot")
@@ -1121,6 +1145,13 @@ def main():
         require_commissioned_policy(kit)
         order = preflight(kit)
     offboard = offboard_proof(kit, args.sha256, args.offboard_stage) if args.offboard_stage else None
+    if args.replace_unverified_mainboard:
+        spec = olimex_vdp_ota.spec_for(kit)
+        if not offboard or not spec or set(kit["firmware"]) != {"mainboard"} or phase == "verify-mos":
+            parser.error("--replace-unverified-mainboard requires an offboard mainboard-only Agon FLASH job")
+        # The existing manifest stays pinned to the physical staging receipt.
+        # FLASH picks the alternate slot and the new digest discovers it.
+        spec.update(candidate_slot=None, restore_slot=None)
     if phase != "verify-mos" and not offboard:
         commissioned_sd_tool(SD_LISTENER, kit["preserve"][SD_LISTENER])
         ota = olimex_vdp_ota.spec_for(kit)
@@ -1162,6 +1193,8 @@ def main():
                    "reset_config_sha256": sha256(Path(config["reset_config"]).read_bytes()).hexdigest()}
         if offboard:
             binding["offboard_stage"] = offboard
+        if args.replace_unverified_mainboard:
+            binding["replace_unverified_mainboard"] = True
         # Retain only the digest of the local binding in evidence.
         binding = {"sha256": sha256(json.dumps(binding, sort_keys=True).encode()).hexdigest()}
         bench_process.record(folder / "operation-binding.json", binding)

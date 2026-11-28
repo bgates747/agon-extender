@@ -516,6 +516,66 @@ class OffboardStage(TestCase):
         self.assertEqual(bench.bench_process.read(self.root / "offboard-stage.json"), proof)
         runner.stage_uart.assert_not_called()
 
+    def test_replace_pending_flash_without_reading_old_image(self):
+        runner = bench.Bench.__new__(bench.Bench)
+        runner.kit = self.kit
+        runner.out = self.root / "stage"
+        runner.out.mkdir()
+        runner.offboard = {"verification_sha256": "a" * 64}
+        runner.config = {"inventory": self.root / "inventory.json"}
+        runner.validate_ports = runner.idle = MagicMock()
+        spec = self.kit["firmware"]["mainboard"]
+        for role, data in (("candidate", b"\xe9new"), ("restore", b"\xe9production"),
+                           ("partition_table", b"table")):
+            path = self.root / role
+            path.write_bytes(data)
+            field = role if role == "partition_table" else f"{role}_app"
+            spec[field] = {"path": str(path), "bytes": len(data), "sha256": sha256(data).hexdigest()}
+        spec.update(candidate_slot=None, restore_slot=None)
+        self.job["agon"] = spec["candidate_app"]
+
+        pending = {"component": "native_vdp", "method": "agon-flash-v1.9", "operation": "old-operation"}
+        inventory = {"pending_operation": pending, "native_vdp": {}, "components": {}}
+        for role, field in ota.COMPANIONS.items():
+            proof = self.root / f"{role}.json"
+            entry = {"sha256": role, "boot_cli_ready": True, "verification_receipt": str(proof)}
+            bench.bench_process.record(proof, entry)
+            inventory[role], inventory["components"][field] = entry, role
+        runner.update_inventory(inventory)
+
+        def replace(target, spec, selection, image, table, begin):
+            slot = 0 if selection == "candidate" else 1
+            self.assertEqual(spec[f"{selection}_slot"], None if selection == "candidate" else slot)
+            begin()
+            journal = bench.bench_process.read(target.config["inventory"])["pending_operation"]
+            if selection == "candidate":
+                self.assertEqual(journal["supersedes"], pending["operation"])
+            digest = md5(image, usedforsecurity=False).hexdigest()
+            return {"slot": slot, "address": hex(ota.SLOTS[slot]), "sha256": sha256(image).hexdigest(),
+                    "bytes": len(image), "verification_method": ota.FLASH_DIGEST_METHOD,
+                    "target_flash_md5": digest, "expected_flash_md5": digest,
+                    "partition_table_sha256": "table", "ota_selector_sha256": "selector"}, 7
+
+        with patch.object(ota, "replace", side_effect=replace) as flash:
+            runner.stage()
+            entry = bench.bench_process.read(runner.out / "flash-entry.json")
+            self.assertEqual(entry["supersedes"], pending)
+            runner.out = self.root / "install-mainboard"
+            runner.out.mkdir()
+            runner.update_inventory(inventory | {"pending_operation": pending | {"operation": "changed"}})
+            with self.assertRaisesRegex(RuntimeError, "changed after staging"):
+                runner.firmware_ota(spec, "candidate", self.root)
+            flash.assert_not_called()
+            runner.update_inventory(inventory)
+            runner.firmware_ota(spec, "candidate", self.root)
+            runner.out = self.root / "restore-mainboard"
+            runner.out.mkdir()
+            runner.firmware_ota(spec, "restore", self.root)
+            self.assertEqual(flash.call_count, 2)
+        installed = bench.bench_process.read(runner.config["inventory"])
+        self.assertIsNone(installed["pending_operation"])
+        self.assertEqual(ota.installed(installed, spec, "restore")["slot"], 1)
+
     def test_ordinary_named_run_can_defer_collection_and_join_same_phase(self):
         self.kit["firmware"] = {}
         runner = bench.Bench.__new__(bench.Bench)
