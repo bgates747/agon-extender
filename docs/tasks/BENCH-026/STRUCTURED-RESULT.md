@@ -81,3 +81,27 @@ FSIM. Smith approved the FLASH and runner fixes on November 28, 2026, with
 a draft upstream PR limited to the legacy bounds fix. Run one structured
 rollback qualification after FSIM checks in. Leave production EMOS
 installed. Retain the reservation until Smith reviews the result.
+
+## Qualification result, 2026-11-28
+
+One complete run passed with Pi runner `d4b29c10` and FLASH fork
+`295a929`. The runner verified the candidate's installed app0 image by
+runtime SHA-256 and collected a passing MOSlet smoke report. The corrected
+FLASH MOSlet armed the updater and delivered the matching structured
+completion to the Pi through the P4 relay 19.5 seconds after the runner
+recorded write intent. The report named app1, indicated reboot, and returned
+receiver error zero. The passive console also captured the updater's arm
+acknowledgement and checksum success. The two fixes were tested together.
+
+The compact USB selector and target MD5 check matched all 1,117,392 bytes
+of production VDPlet v0.1.4-alpha on app1. Production P4 was restored and
+verified. Production EMOS was untouched. The joined worker left a working
+MOS prompt, idle transfers, and free serial ports. It reused both firmware
+files on the card and staged 29,141 bytes of MOSlet and fixture data over
+UART. The reservation remains active for Smith's review.
+
+The run evidence is under
+`agents/bench-026/runtime-proof-r02/structured-retry-r01/evidence/`.
+The [draft upstream PR](https://github.com/AgonPlatform/agon-flash/pull/4)
+contains the legacy bounds correction alone. Qualification covered the
+structured rollback with the private runner; shared deployment awaits review.
