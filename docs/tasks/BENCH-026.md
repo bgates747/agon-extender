@@ -258,9 +258,10 @@ a working EMOS prompt and remote keyboard after his manual SD work.
   pins the passed host checks and the exact packet awaiting review.
 
 - BENCH-026-016 [ ] Resolve the lost rollback completion and qualify a
-  uniquely identified, runtime-verifiable return image. The candidate
-  install and smoke fixture passed. Production rollback and handback
-  remain unverified. See the [evidence and proposed follow-up](BENCH-026/MOSLET-FOLLOWUP.md).
+  uniquely identified, runtime-verifiable return image. The later stock
+  FLASH cycle passed through verified production handback and check-in.
+  The structured updater completion remains unresolved. See the
+  [evidence and proposed follow-up](BENCH-026/MOSLET-FOLLOWUP.md).
 
 ### Install a new VDP when the previous write is unverified
 

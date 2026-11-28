@@ -72,5 +72,24 @@ locate a lost updater result.
    The production EMOS ROM stays in place. Full application readback is
    outside this design.
 
-This follow-up is a draft for review. The original stopped run remains
-under Extender custody.
+## Successful cycle after the SD card was reinserted
+
+Extender left the first failed run intact. On the new authorized cycle,
+the Pi reused the offboard-verified candidate, MOSlet and stock production
+restore from the card and staged only a fresh smoke fixture. The earlier
+uncertain write did not require a pre-install USB read. Stock FLASH v1.9
+reported checksum acceptance and reboot in both directions.
+
+The candidate passed runtime SHA-256 on app0 without entering the ESP32
+ROM loader. The smoke fixture returned `FLASH smoke passed`. The Pi
+verified production v0.1.4-alpha on app1 after the restore using the
+compact USB digest `87ef387918720f2ac82b2ffb0a4f496a` over 1,117,392
+bytes. Production P4 was restored and verified. The production EMOS ROM
+was untouched. The joined handback proved responsive MOS, idle transfers
+and free serial handles. The scheduler recorded check-in.
+
+The passed cycle and check-in are retained under
+`agents/bench-026/runtime-proof-r02/card-return-r01-tcm9hg/`. This
+qualifies the stock FLASH console witness plus the candidate runtime
+proof and compact stock rollback. The missing structured FLASH result
+and a fully runtime-verified controlled round trip remain open.
