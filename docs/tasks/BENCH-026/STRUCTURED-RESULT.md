@@ -77,5 +77,7 @@ at `0xB1FC5`, the write at `0xB1FF0`, and the restore of IX at `0xB2021`.
    EMOS unchanged. Keep the reservation through review of the result.
 
 The scheduler assigned Extender the priority position immediately after
-FSIM. This proposal awaits Smith's review before implementation or
-hardware testing.
+FSIM. Smith approved the FLASH and runner fixes on November 28, 2026, with
+a draft upstream PR limited to the legacy bounds fix. Run one structured
+rollback qualification after FSIM checks in. Leave production EMOS
+installed. Retain the reservation until Smith reviews the result.
