@@ -5,9 +5,10 @@ which operations move whole files, why each needs the bytes, and where metadata
 or an existing receipt can replace a transfer. It covers both the slow SD path
 and the intermittent mainboard USB programmer path.
 
-**Status:** audit and host implementation complete. The [findings](BENCH-026/FINDINGS.md)
-preserve the original transfer costs. The replacement proofs await a physical
-Olimex run before adoption in the shared checkout.
+**Status:** the serial transfer audit, compact USB verification and structured
+VDPlet rollback passed. The [findings](BENCH-026/FINDINGS.md) preserve the
+original transfer costs. The [structured rollback result](BENCH-026/STRUCTURED-RESULT.md)
+records the qualified MOSlet and temporary P4 combination.
 
 ## Scope and review boundary
 
@@ -257,11 +258,15 @@ a working EMOS prompt and remote keyboard after his manual SD work.
   review before bench testing. The [offline qualification](BENCH-026/MOSLET-OFFLINE.md)
   pins the passed host checks and the exact packet awaiting review.
 
-- BENCH-026-016 [ ] Resolve the lost rollback completion and qualify a
-  uniquely identified, runtime-verifiable return image. The later stock
-  FLASH cycle passed through verified production handback and check-in.
-  The structured updater completion remains unresolved. See the
-  [evidence and proposed follow-up](BENCH-026/MOSLET-FOLLOWUP.md).
+- BENCH-026-016 [x] Correct the FLASH unlock screen overrun and runner
+  deadline, then qualify a rollback with a structured completion. The
+  [rerun](BENCH-026/STRUCTURED-RESULT.md) proved the matching terminal record,
+  compact production checksum on app1, restored P4 and responsive MOS.
+
+- BENCH-026-017 [ ] Qualify the separately identified runtime-verifiable
+  return image as a potential successor production restore target. See the
+  [follow-up](BENCH-026/MOSLET-FOLLOWUP.md). Current production v0.1.4-alpha
+  uses the approved compact checksum when newly written.
 
 ### Install a new VDP when the previous write is unverified
 

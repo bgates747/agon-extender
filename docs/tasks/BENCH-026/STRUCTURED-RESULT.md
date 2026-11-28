@@ -102,6 +102,7 @@ UART. The reservation remains active for Smith's review.
 
 The run evidence is under
 `agents/bench-026/runtime-proof-r02/structured-retry-r01/evidence/`.
-The [draft upstream PR](https://github.com/AgonPlatform/agon-flash/pull/4)
-contains the legacy bounds correction alone. Qualification covered the
-structured rollback with the private runner; shared deployment awaits review.
+The [upstream PR](https://github.com/AgonPlatform/agon-flash/pull/4)
+contains the legacy bounds correction alone and is ready for review.
+Smith approved publishing the [FLASH fork correction](https://github.com/bgates747/agon-flash/commit/295a929328f81a55e99bbdf7a6b48fb46495efc5)
+and promoting the corrected runner and instructions to the shared checkout.

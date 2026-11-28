@@ -269,7 +269,8 @@ requires the pinned production app in the opposite slot at restore. Read
 the actual slots from the new verification receipts. The operator needs
 a working MOS prompt and the usual FLASH CRC, reboot and new-image checks.
 
-The Pi uses the commissioned FLASH v1.9 identity and checks its SD metadata.
+For a stock FLASH leg, the Pi uses the commissioned FLASH v1.9 identity and
+checks its SD metadata.
 FLASH reads the candidate or restore file on the Agon SD card and prints its
 CRC. The Pi compares that small report with the pinned image before sending
 one `y`. The CRC verifies the test image's transfer to SD. The Pi requires
@@ -288,6 +289,40 @@ The UART staging supervisor allows 300 seconds of setup plus 60 seconds per
 file and a transfer allowance at 8,000 B/s, rounded up per file. Treat this
 as a watchdog. Set the Pi service runtime longer than the supervisor's bound
 so it can preserve failure evidence and wake the operator.
+
+### Structured FLASH qualification
+
+For a named automated UART job with a compatible VDPlet receiver, pair the
+on-demand FLASH MOSlet with the temporary P4 status relay. Supply the
+temporary and production P4 pins in `firmware.p4`. Keep production EMOS
+installed by omitting it from `firmware`. Use the retained
+[FLASH proof kit](../../../dist/bench-standards/olimex-flashproof-r01/SHA256SUMS)
+on the Pi and pin the tested 27,641-byte `flashproof.bin` under
+`flashproof.tool` with its `path`, `bytes` and `sha256`.
+
+The tested packet used `flashproof.runtime: ["candidate"]`,
+`flashproof.vdp_status: ["restore"]`, and
+`flashproof.compact_rollback: true`. Run `stage`, `install-p4`,
+`install-mainboard`, the named fixture phases, `restore-mainboard`,
+`restore-p4`, and `handback`. Preflight prints this order. Bind the
+candidate and restore slots to the actual production handoff.
+
+1. The Pi installs the controlled candidate using stock FLASH and checks
+   the running image and slot through the MOSlet and P4 relay after boot.
+2. For rollback, the MOSlet calculates the SD input CRC. The Pi confirms
+   only after matching that CRC and the expected size. The MOSlet requires
+   a tagged updater arm acknowledgement before it sends the firmware.
+   The Pi retains the passive console and waits for a terminal record
+   with the matching attempt ID, zero receiver error, expected slot, and
+   reboot intent. See `restore-mainboard/flash-status-terminal.json`.
+3. The Pi independently verifies the selected production v0.1.4-alpha app
+   with one compact USB checksum, restores production P4 and proves fresh
+   MOS. The production app remains the normal restore target.
+
+The Pi allows 250 seconds from confirmation for arm, transfer, and terminal
+publication. A missing or unsuccessful structured status stops the phase.
+The temporary P4 relay and MOSlet are used only for packets that request them.
+The ordinary bench path continues to use `/mos/flash.bin`.
 
 ### Author-approved offboard SD staging
 

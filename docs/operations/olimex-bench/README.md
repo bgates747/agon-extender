@@ -368,16 +368,16 @@ verify the installed image.
 1. When verified inventory already establishes the unchanged required image
    and slot, reuse that evidence. Skip a new programmer connection, checksum
    and firmware write.
-2. After a write or when the installed image is genuinely uncertain, use
-   a qualified non-USB route if it proves the required image and slot. For
-   example, a qualified runtime verifier can return a fresh target-computed
-   checksum of the exact installed range, the configured slot and the
-   running slot over the Agon and Extender link. The packet must pin the
-   evidence method for both install and restore. A banner, FLASH input CRC
-   or a reference hash by itself is insufficient.
-3. Stock VDP and the current maintained runner have no qualified non-USB
-   replacement for that exact-image proof. When the proof is required,
-   use one bounded read-only USB session. The Pi checks the board identity,
+2. For a packet with a compatible VDPlet receiver and temporary P4 relay,
+   the on-demand FLASH MOSlet can return a fresh target-computed SHA-256
+   of the exact installed range, the configured slot, and the running
+   slot over the Agon and Extender link. The FLASH MOSlet can also collect
+   structured writer status from a compatible running updater. A successful
+   writer status still requires independent installed-image verification.
+   Pin the method for both legs in the packet.
+3. Stock VDP and production VDPlet v0.1.4-alpha use the compact USB
+   checksum when new installed-image proof is required. Use one bounded
+   read-only session. The Pi checks the board identity,
    reads the 4 KiB table sector and 8 KiB selector, and requests the ESP32's
    16-byte MD5 for the exact selected application range. Compare it to the
    pinned local image, restart Agon, and prove MOS responds.
@@ -387,7 +387,9 @@ verify the installed image.
    download or repeat FLASH to obtain verification. Historical full-read
    helpers and launchers are outside the current procedure.
 
-See [mainboard FLASH jobs](AUTHORING.md#mainboard-flash-jobs) for the manifest.
+See [mainboard FLASH jobs](AUTHORING.md#mainboard-flash-jobs) for stock
+manifests and [structured FLASH qualification](AUTHORING.md#structured-flash-qualification)
+for the opt-in MOSlet packet.
 
 | Phase | What the Pi operator does |
 | --- | --- |
