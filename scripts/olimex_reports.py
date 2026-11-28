@@ -226,9 +226,15 @@ class Lifecycle:
             receipt = Path(entry["verification_receipt"])
             data = receipt.read_bytes()
             proof = json.loads(data)
+            standard = entry["status"] == "verified-standard"
+            if self.uses_uart() and role == "native_vdp" and entry["status"] == "verified-exception":
+                # A joined FLASH restore can leave the exact production
+                # image in the alternate slot. Reuse its existing proof.
+                standard = (proof.get("selection") == "restore"
+                            and proof.get("slot") in (0, 1) and proof["slot"] == entry.get("slot"))
             if (inventory["components"][key] != expected or entry["sha256"] != expected
                     or proof["sha256"] != expected or not proof["boot_cli_ready"]
-                    or entry["status"] != "verified-standard"):
+                    or not standard):
                 raise RuntimeError(f"Installed {role} differs from the verified report baseline")
             result[key] = {"image": expected, "receipt": str(receipt), "sha256": sha256(data).hexdigest()}
         return result
