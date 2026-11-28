@@ -142,6 +142,30 @@ The [restore archive](../../../dist/bench-standards/vdplet-v0.1.4-alpha-async-r1
 contains the raw app, the historical padded form and the previous v0.1.3-alpha
 baseline under `rollback/`. FLASH takes the unpadded application.
 
+### SD copies for normal FLASH restores and recovery
+
+The Agon SD card keeps the two raw applications below. The runner checks the
+matching recovery file's size before staging any fixture or candidate. During
+restore it reads FLASH v1.9's on-card CRC before confirming the write, then
+independently verifies the selected app bytes and MOS as usual. Routine UART
+staging uploads the candidate and fixtures. It reuses the SD copy for restore.
+Stop if the copy is missing or fails verification and contact the bench owner.
+
+| Role | Agon SD path | FLASH v1.9 input CRC |
+| --- | --- | --- |
+| Standard | `/extender/recovery/vdp/vdp-vdplet-0.1.4-alpha.bin` | `D343911F` |
+| Previous standard rollback | `/extender/recovery/vdp/vdp-vdplet-0.1.3-alpha.bin` | `09AA9F2F` |
+
+For authorized manual recovery from a working MOS prompt, run `FLASH vdp`
+with the appropriate full SD path. Compare the displayed CRC before confirming.
+FLASH switches to the other app slot. Verify the actual selected slot and
+written bytes under the normal handback procedure. The recovery file is
+available even if the Pi-to-Agon file-transfer service is down.
+
+The Extender owner verifies both files when commissioning a card or changing
+the default. [Provision the recovery copies](../../../production/olimex-bench-firmware.md#provision-the-sd-recovery-copies).
+Explicit offboard-stage packets use their own frozen paths and evidence.
+
 ### Stage the fixtures
 
 The commissioned `olimex_bench.py` runner defaults to schema 3. It starts
