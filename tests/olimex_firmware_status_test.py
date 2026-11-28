@@ -107,3 +107,26 @@ class FirmwareStatus(TestCase):
                     ota.replace(target, spec, "candidate", b"test", b"table", MagicMock())
                 usb.assert_not_called()
                 pulse.assert_not_called()
+
+    def test_approved_legacy_rollback_uses_structured_update_and_one_compact_proof(self):
+        with TemporaryDirectory() as folder:
+            target = MagicMock()
+            target.out = Path(folder)
+            target.offboard = None
+            target.firmware_proof = {"tool_sd": "/proof.bin", "runtime": ["candidate"],
+                                     "vdp_status": ["restore"], "compact_rollback": True}
+            spec = {"restore_app": {}, "restore_slot": 0}
+            proof = {"slot": 0, "verification_method": ota.FLASH_DIGEST_METHOD}
+            with (patch.object(ota, "check_updater"), patch.object(ota, "cached_app", return_value="/restore.bin"),
+                  patch.object(ota, "invoke_flash") as stock, patch.object(ota, "reboot_pair"),
+                  patch.object(ota, "mos_witness"), patch.object(ota.time, "sleep"),
+                  patch.object(status, "structured_flash", return_value=(1, 0)) as structured,
+                  patch.object(status, "runtime_proof") as runtime, patch.object(ota, "pulse"),
+                  patch.object(ota, "wait_boot", return_value={"boot": 3}),
+                  patch.object(ota, "app_digest", return_value=(2, proof)) as usb):
+                original = MagicMock()
+                self.assertEqual(ota.replace(target, spec, "restore", b"test", b"table", original), (proof, 3))
+                structured.assert_called_once_with(target, "/proof.bin", "vdp", "/restore.bin", b"test", original)
+                usb.assert_called_once_with(target, 0, b"table", b"test")
+                stock.assert_not_called()
+                runtime.assert_not_called()

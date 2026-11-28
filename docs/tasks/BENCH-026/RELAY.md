@@ -38,3 +38,34 @@ transmitter while the installed ROM is still callable.
 The publisher never enables interrupts or changes UART pin ownership.
 Digest and CRC fields describe firmware bytes. The relay adds no
 transport checksum.
+
+## First physical packet, held for review
+
+The first packet names the particular firmware legs that support this relay.
+The ordinary runner still uses the existing method for jobs without a
+`flashproof` section. That section pins the SD utility using the usual
+`path`, `bytes` and `sha256` fields under `tool`. Its `runtime`,
+`vdp_status` and `mos_status` lists name the supported `candidate` and
+`restore` legs. Omitted status legs use the existing passive FLASH
+observer. Both VDP legs require runtime proof unless the job explicitly
+sets `compact_rollback: true` and pins the current production return.
+Missing or incorrect evidence on a selected leg stops the phase.
+
+1. Install the matched P4 board build first, then install the identified EMOS
+   relay ROM using the stock FLASH observer. These changes make the relay
+   available for the mainboard operation.
+2. Install the new VDPlet with the stock FLASH observer because entry VDPlet
+   v0.1.4-alpha does not emit structured updater status. Query the new VDP
+   through the runtime relay and prove fresh MOS. Run one short MOS fixture
+   that writes a small report, then collect the report over the usual UART.
+3. While the new VDPlet is running, use structured FLASH VDP status to
+   restore pinned production VDPlet v0.1.4-alpha. Use the approved compact
+   USB checksum on this leg and prove fresh MOS after restart.
+4. While the EMOS relay is still available, use structured FLASH MOS to
+   restore the current production ROM. Read the actual written-ROM CRC
+   from P4 before the deliberate RTS reset. Prove fresh MOS, restore P4,
+   and perform normal handback.
+
+A second controlled VDPlet artifact is available for a later round trip
+without the USB checksum. The report-based verdict has a separate, production
+firmware pilot. These are candidate tests awaiting Smith's review.

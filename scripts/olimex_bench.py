@@ -254,7 +254,7 @@ def preflight(kit):
     if "flashproof" in kit:
         cfg = kit["flashproof"]
         if (not named or manual or not uart_transfer(kit)
-                or set(cfg) - {"tool", "runtime", "vdp_status", "mos_status"}
+                or set(cfg) - {"tool", "runtime", "vdp_status", "mos_status", "compact_rollback"}
                 or not set(cfg) & {"runtime", "vdp_status", "mos_status"}
                 or (set(cfg) & {"runtime", "vdp_status"} and not ota)
                 or ("mos_status" in cfg and "emos" not in kit["firmware"])):
@@ -266,6 +266,19 @@ def preflight(kit):
             if (not isinstance(legs, list) or not legs or len(legs) > 2
                     or any(leg not in ("candidate", "restore") for leg in legs) or len(set(legs)) != len(legs)):
                 raise ValueError(f"Invalid FLASH proof phases for {setting}")
+        if ota:
+            runtime = set(cfg.get("runtime", []))
+            if runtime != {"candidate", "restore"}:
+                production = bench_process.read(ROOT / "docs/olimex-firmware-standard.json")["vdp"]
+                restore = ota["restore_app"]
+                if (runtime != {"candidate"} or cfg.get("compact_rollback") is not True
+                        or (restore["bytes"], restore["sha256"]) !=
+                           (production["bytes"], production["sha256"])):
+                    raise ValueError("A controlled VDP job needs runtime proof or the explicit production rollback")
+            elif "compact_rollback" in cfg:
+                raise ValueError("A runtime-verified restore does not need the compact USB rollback")
+        elif "compact_rollback" in cfg:
+            raise ValueError("Compact VDP rollback requires a VDP FLASH job")
         if not 0 < len(pinned(cfg["tool"])) <= 0x8000:
             raise ValueError("FLASH proof utility does not fit MOSlet RAM")
     if ota:
