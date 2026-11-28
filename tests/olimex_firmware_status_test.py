@@ -61,6 +61,39 @@ class FirmwareStatus(TestCase):
         begin.assert_not_called()
         keys.assert_not_called()
 
+    def test_vdp_terminal_wait_includes_transmission_before_moslet_deadline(self):
+        target = MagicMock()
+        observe = MagicMock()
+        terminal = b"\x00\x00\x01\x01"
+        wire = (b"OF\x01\x02" + (1).to_bytes(8, "little") + terminal).hex()
+        target.get.side_effect = [{"record": ""}, {"record": wire}]
+        with (patch.object(status.time, "monotonic", side_effect=[0, 1, 235]),
+              patch.object(status.time, "sleep")):
+            self.assertEqual(status.read_status(target, 1, 2, status.VDP_RESULT_SECONDS,
+                                                observe=observe), terminal)
+        self.assertEqual(observe.call_count, 2)
+
+    def test_structured_vdp_captures_console_and_records_explicit_failure(self):
+        image = b"candidate"
+        with TemporaryDirectory() as folder:
+            target = MagicMock()
+            target.out = Path(folder)
+            target.keyboard.return_value = {"boot": 1}
+            observer = MagicMock()
+            replies = [struct.pack("<II", len(image), crc32(image)), struct.pack("<HBB", 7, 255, 0)]
+            with (patch.object(status, "load_tool", return_value=nullcontext(observer)) as load,
+                  patch.object(status.secrets, "randbelow", return_value=0),
+                  patch.object(status, "read_status", side_effect=replies) as p4,
+                  patch.object(status.subprocess, "run") as keys):
+                with self.assertRaisesRegex(RuntimeError, "slot selection and reboot intent"):
+                    status.structured_flash(target, "/proof.bin", "vdp", "/candidate.bin", image, MagicMock())
+                load.assert_called_once_with(target, "/proof.bin", "flash-status-tool",
+                                             keep_console=True, keep_mirror=True)
+                p4.assert_called_with(target, 1, 2, status.VDP_RESULT_SECONDS,
+                                      observe=observer.discard_buffered_input)
+                keys.assert_called_once()
+            self.assertIn('"receiver_error": 7', (target.out / "flash-status-terminal.json").read_text())
+
     def test_mos_compares_written_crc_and_journals_before_reset(self):
         image = bytes(0x20000)
         expected = crc32(image)
@@ -100,7 +133,8 @@ class FirmwareStatus(TestCase):
                         reset.side_effect = reset_after_journal
                         self.assertTrue(status.flash_mos(target, "/proof.bin", "/rom.bin", image, begin).is_file())
                         reset.assert_called_once()
-                    load.assert_called_once_with(target, "/proof.bin", "flash-status-tool", keep_console=True)
+                    load.assert_called_once_with(target, "/proof.bin", "flash-status-tool",
+                                                 keep_console=True, keep_mirror=False)
                     p4.assert_called_once_with(target, 1, 3, 25)
                     self.assertTrue((target.out / "flash-status-terminal.json").exists())
                     begin.assert_called_once()

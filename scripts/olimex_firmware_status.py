@@ -25,6 +25,12 @@ SLOTS = (0x10000, 0x150000)
 GEOMETRY = (*SLOTS, 0x140000, 0xE000, 0x2000)
 SIZES = {1: 20, 2: 16, 3: 20, 5: 96}
 LOAD_ADDRESS = "0B0000"
+# The MOSlet's 110-second terminal wait starts after sending the application.
+# Budget the arm and stream separately so the Pi can still receive its error.
+VDP_ARM_AND_STREAM_SECONDS = 130
+VDP_TERMINAL_SECONDS = 110
+VDP_PUBLICATION_MARGIN_SECONDS = 10
+VDP_RESULT_SECONDS = VDP_ARM_AND_STREAM_SECONDS + VDP_TERMINAL_SECONDS + VDP_PUBLICATION_MARGIN_SECONDS
 ROM_LINE = re.compile(
     rb"(?m)^FLASHMOS1 ([0-9a-f]{16}) ([0-9a-f]{8}) ([0-9a-f]{8}) ([0-9a-f]{2})\r\n"
 )
@@ -63,10 +69,12 @@ def verify_snapshot(snapshot, challenge, slot, length, expected_digest):
             "runtime_snapshot": snapshot.hex()}
 
 
-def read_status(target, challenge, kind, seconds):
+def read_status(target, challenge, kind, seconds, *, observe=None):
     until = time.monotonic() + seconds
     while time.monotonic() < until:
         answer = decode_record(target.get(ROUTE))
+        if observe is not None:
+            observe()
         if answer is not None and answer[:2] == (kind, challenge):
             return answer[2]
         time.sleep(0.25)
@@ -74,7 +82,7 @@ def read_status(target, challenge, kind, seconds):
 
 
 @contextmanager
-def load_tool(target, path, label, *, keep_console=False):
+def load_tool(target, path, label, *, keep_console=False, keep_mirror=False):
     # LOAD needs a command-correlated MOS witness. FLASH emits any MOS write
     # receipt directly to UART0, independently of the temporary printer mirror.
     decode_record(target.get(ROUTE))
@@ -87,7 +95,8 @@ def load_tool(target, path, label, *, keep_console=False):
             dispatch("mirror-on", "VDU 2")
             prompt = observer.witness("entry")
             observer.quiet_load(f"LOAD {path} &{LOAD_ADDRESS}", prompt)
-            observer.mirror_off(prompt)
+            if not keep_mirror:
+                observer.mirror_off(prompt)
             if keep_console:
                 yield observer
                 return
@@ -125,7 +134,7 @@ def structured_flash(target, tool, component, sd_path, image, begin):
     challenge = secrets.randbelow((1 << 64) - 1) + 1
     mos = component == "mos"
     crc = zlib.crc32(image)
-    with load_tool(target, tool, "flash-status-tool", keep_console=mos) as observer:
+    with load_tool(target, tool, "flash-status-tool", keep_console=True, keep_mirror=not mos) as observer:
         target.type_line("flash-status", f"RUN &{LOAD_ADDRESS} record {challenge:016x} {component} {sd_path}")
         size, card_crc = struct.unpack("<II", read_status(target, challenge, 3 if mos else 1, 25))
         if (size, card_crc) != (len(image), crc):
@@ -140,7 +149,11 @@ def structured_flash(target, tool, component, sd_path, image, begin):
             size, written_crc, error = observer.receive(
                 "FLASH MOS ROM CRC", bytearray(), lambda data: mos_result(data, challenge), 125)
         else:
-            error, slot, reboot = struct.unpack("<HBB", read_status(target, challenge, 2, 125))
+            # Keep an independent capture of the VDP's arm/update messages.
+            # The matching P4 record remains the completion criterion.
+            result = read_status(target, challenge, 2, VDP_RESULT_SECONDS,
+                                 observe=observer.discard_buffered_input)
+            error, slot, reboot = struct.unpack("<HBB", result)
     if not mos:
         record(target.out / "flash-status-terminal.json",
                evidence | {"receiver_error": error, "slot": slot, "reboot_intended": reboot})
