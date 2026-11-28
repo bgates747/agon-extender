@@ -257,6 +257,11 @@ a working EMOS prompt and remote keyboard after his manual SD work.
   review before bench testing. The [offline qualification](BENCH-026/MOSLET-OFFLINE.md)
   pins the passed host checks and the exact packet awaiting review.
 
+- BENCH-026-016 [ ] Resolve the lost rollback completion and qualify a
+  uniquely identified, runtime-verifiable return image. The candidate
+  install and smoke fixture passed. Production rollback and handback
+  remain unverified. See the [evidence and proposed follow-up](BENCH-026/MOSLET-FOLLOWUP.md).
+
 ### Install a new VDP when the previous write is unverified
 
 On November 28 Smith directed a fresh R32 install without resolving the old
