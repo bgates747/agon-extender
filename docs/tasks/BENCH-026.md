@@ -163,3 +163,101 @@ serial handles. Local evidence is under
 operator received the exact qualified mainboard runner and procedure before
 check-in. The shared checkout stays pinned while P4 and EMOS write
 qualification remains pending.
+
+### Current mainboard USB audit — November 28, 2026
+
+[Mainboard USB dependencies](BENCH-026/MAINBOARD-USB-REVIEW.md) inventories
+the live checksum-only runner and its remaining USB uses, including legacy
+entry points and replacement options. Findings are ready for Smith’s review.
+
+### Mainboard USB review decisions
+
+- **Item 1 — Installed VDP proof. Accepted November 28, 2026.** For VDP
+  firmware we control, plan a read-only runtime query returning a fresh
+  checksum over the exact installed flash range, the configured boot slot,
+  and the running slot through EMOS and P4. Cover both candidate and
+  production return builds. Keep Agon FLASH as the writer. For unmodified
+  stock firmware, use the compact USB target checksum only when fresh proof
+  is needed. Reuse verified receipts for unchanged firmware. Full USB
+  binary readback remains prohibited. Implementation is deferred.
+
+- **Item 2 — FLASH VDP status. Accepted November 28, 2026.** For builds
+  and tools we control, plan command-correlated structured FLASH status
+  through EMOS and P4. Preserve the on-card CRC and confirmation gate
+  before the write, and the updater result and reboot announcement
+  afterward. Item 1 remains the separate installed-image and running-slot
+  proof. Keep passive mainboard USB observation for stock FLASH.
+  Implementation is deferred.
+
+- **Item 3 — FLASH MOS status. Accepted November 28, 2026.** For tools
+  we control, plan structured FLASH MOS status through EMOS and P4.
+  Capture the CRC result from the programmed ROM before reset, then
+  independently prove fresh MOS after reboot. Preserve the pre-write
+  input CRC and confirmation gate. Keep passive mainboard USB
+  observation for stock FLASH. Implementation is deferred.
+
+- **Item 4 — MOS readiness and handback. Retained November 28, 2026.**
+  Keep the current command-correlated passive USB witness. Older passive
+  openers and prompt parsers caused stops, but the reviewed evidence does
+  not attribute the recent handback failures to the current witness.
+  Keyboard admission and an application still owning the console are
+  distinct failures. Keep the SD listener witness as a diagnostic option
+  when idle MOS is independently established.
+
+- **Item 5 — Fixture observation. Accepted November 28, 2026.**
+  Keep mainboard USB for command confirmation and native diagnostics.
+  When a report proves the outcome of that exact run, use it for the
+  pass/fail verdict without requiring a redundant console marker.
+  Preserve command and MOS return evidence. Implementation is deferred.
+
+- **Item 6 — Mainboard reset. Accepted November 28, 2026.**
+  Keep the commissioned USB RTS pulse and paired-reset hold. The Pi GPIO17
+  transistor was originally used for remote reset independent of the P4
+  and was verified during DEMO-001. The current runner and the browser
+  reset bridge both use RTS. Smith reported removing the redundant
+  GPIO/transistor wiring on November 28. The commissioned reset path remains
+  USB RTS. This review found no evidence linking the transistor circuit to
+  the observed failures.
+
+- **Item 7 — Host preflight, port admission and evidence reads. Retained
+  November 28, 2026.** Keep the Pi-local tool version, USB adapter identity,
+  port occupancy and saved receipt checks. They open no serial ports and
+  send no data to the mainboard.
+
+- BENCH-026-010 [x] Review the [implementation plan for items 1, 2, 3 and 5](BENCH-026/IMPLEMENTATION-PLAN.md).
+  Smith approved offline work and a compact USB checksum for the first
+  rollback to the current production image on November 28, 2026.
+
+- BENCH-026-011 [ ] Implement and check the runtime VDP proof offline,
+  including VDPlet's receiver, the Extender relay and the Pi verifier.
+
+- BENCH-026-012 [ ] Implement and check structured FLASH VDP and MOS
+  status offline, including the written-ROM CRC before reset.
+
+- BENCH-026-013 [ ] Implement and check report-based fixture verdicts
+  offline, with attempt binding and compatible legacy observers.
+
+- BENCH-026-014 [ ] Reserve priority immediately after Nurples, keeping
+  the remaining FIFO order. Prepare the exact candidate, rollback and test
+  packet and stop for review before hardware access.
+
+### Install a new VDP when the previous write is unverified
+
+On November 28 Smith directed a fresh R32 install without resolving the old
+R30 write. Add an explicit entry mode to the standard FLASH runner for a
+mainboard-only job with independently verified SD staging. Preserve the
+previous operation and its evidence. Use FLASH's input CRC and standard write
+sequence, identify and verify the new image in whichever OTA slot FLASH
+selects, and verify the production restore in the opposite slot. Keep the
+old image out of the verification path. Nurples retains custody.
+
+The maintained runner revision `e3d76324048ad1c348b9c19dd19557e3004c95c3`
+passed 86 Olimex host checks and the exact R32 preflight. A read-only dry
+run against the current inventory admitted all nine offboard-staged files.
+Nurples received the runner pin and the `--replace-unverified-mainboard`
+phase option. The first operator-ready check stopped on an edited reset
+guide. A separate clean checkout at the same revision passed the
+45-file revision check. Nurples installed R32 using FLASH v1.9. The ESP32
+digest matched the 1,080,384-byte application on app0, MOS responded after
+restart, and the install worker joined with code 0. Production return
+remains pending the seven-arm run.
