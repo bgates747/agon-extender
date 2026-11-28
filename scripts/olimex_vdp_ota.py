@@ -279,7 +279,8 @@ def invoke_flash(target, selection, app, begin, *, expected_crc, cached_path=Non
     return before["boot"]
 
 
-def _verify_selected_flash(target, slot, table, image, *, full_readback):
+def app_digest(target, slot, table, image):
+    """Verify the selected raw extent with a 16-byte ESP32 flash digest reply."""
     if slot not in SLOTS or not 0 < len(image) <= CAPACITY:
         raise ValueError("Invalid mainboard slot or application extent")
     before = target.keyboard()["boot"]
@@ -306,36 +307,23 @@ def _verify_selected_flash(target, slot, table, image, *, full_readback):
             "partition_table_sha256": sha256(actual_table).hexdigest(),
             "ota_selector_sha256": sha256(selector).hexdigest(),
         }
-        if full_readback:
-            result = target.out / "readback.bin"
-            data = stub.read_flash(address, len(image))
-            result.write_bytes(data)
-            if data != image:
-                raise RuntimeError(f"Independent app{slot} bytes differ from the pinned application")
-        else:
-            expected = md5(image, usedforsecurity=False).hexdigest()
-            actual = stub.flash_md5sum(address, len(image))
-            proof.update(verification_method=FLASH_DIGEST_METHOD, expected_flash_md5=expected,
-                         target_flash_md5=actual)
-            if actual != expected:
-                record(target.out / "app-digest-mismatch.json", proof)
-                raise RuntimeError(f"Independent app{slot} flash digest differs from the pinned application")
-            result = proof
+        expected = md5(image, usedforsecurity=False).hexdigest()
+        actual = stub.flash_md5sum(address, len(image))
+        proof.update(verification_method=FLASH_DIGEST_METHOD, expected_flash_md5=expected,
+                     target_flash_md5=actual)
+        if actual != expected:
+            record(target.out / "app-digest-mismatch.json", proof)
+            raise RuntimeError(f"Independent app{slot} flash digest differs from the pinned application")
         record(target.out / "selected-image.json", proof)
-        return before, result
+        return before, proof
     finally:
         if rom._port.is_open:
             rom._port.close()
 
 
-def app_digest(target, slot, table, image):
-    """Verify the selected raw extent with a 16-byte ESP32 flash digest reply."""
-    return _verify_selected_flash(target, slot, table, image, full_readback=False)
-
-
 def app_readback(target, slot, table, image):
-    """Read the exact selected application for an explicitly scoped diagnostic."""
-    return _verify_selected_flash(target, slot, table, image, full_readback=True)
+    """Fail before device access for callers still requesting the old route."""
+    raise RuntimeError("Full USB application readback is disabled. Use app_digest or stop.")
 
 
 def mos_witness(target, label):

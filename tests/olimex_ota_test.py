@@ -193,30 +193,11 @@ class FlashPath(TestCase):
         row = struct.pack("<I20xII", sequence, 2, zlib.crc32(prefix, 0xFFFFFFFF))
         return row.ljust(0x2000, b"\xff")
 
-    def test_read_only_verification_checks_slot_then_exact_app(self):
-        for selector, payload, message in (
-            (self.selector(1), self.image, "selected app0, expected app1"),
-            (self.selector(2), b"bad", "bytes differ"),
-            (self.selector(2), self.image, None),
-        ):
-            with self.subTest(message=message), patch.object(ota, "mainboard_rom") as loader:
-                rom = loader.return_value.return_value
-                rom.read_mac.return_value = tuple(range(6))
-                stub = rom.run_stub.return_value
-                stub.read_flash.side_effect = [self.table.ljust(0x1000, b"\xff"), selector, payload]
-                if message:
-                    with self.assertRaisesRegex(RuntimeError, message):
-                        ota.app_readback(self.target, 1, self.table, self.image)
-                else:
-                    _, readback = ota.app_readback(self.target, 1, self.table, self.image)
-                    self.assertEqual(readback.read_bytes(), self.image)
-                loader.return_value.assert_called_once_with("offline", 115200)
-                rom.connect.assert_called_once_with("default-reset", 1)
-                self.assertEqual(stub.method_calls, [
-                    call.read_flash(0x8000, 0x1000), call.read_flash(ota.SELECTOR, 0x2000),
-                    *([] if "app0" in (message or "") else [call.read_flash(ota.SLOTS[1], len(self.image))]),
-                ])
-                rom._port.close.assert_called_once()
+    def test_full_usb_readback_is_refused_before_device_access(self):
+        with patch.object(ota, "mainboard_rom") as loader:
+            with self.assertRaisesRegex(RuntimeError, "Full USB application readback is disabled"):
+                ota.app_readback(self.target, 1, self.table, self.image)
+            loader.assert_not_called()
 
     def test_compact_verification_never_reads_application_bytes(self):
         expected = md5(self.image, usedforsecurity=False).hexdigest()

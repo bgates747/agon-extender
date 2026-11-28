@@ -15,7 +15,8 @@ Until Smith lifts this restriction, use only the FLASH utility for mainboard
 VDP and VDPlet firmware changes on Olimex, including restoration. Preflight
 requires `firmware.mainboard.method` to be `agon-flash`. The USB programmer
 checks the selected slot and requests an ESP32-computed digest of the new
-image. Reserve a full programmer read for a specific diagnostic or backup.
+image. Full binary readback over either USB programmer is prohibited. If
+the required checksum is unavailable, stop and report the blocker.
 If FLASH cannot perform the required change, follow the bench stop procedure.
 
 For a new or adapted fixture, start with [Prepare an Olimex test job](AUTHORING.md).
@@ -406,8 +407,8 @@ bench state is uncertain, apply the stop rule below.
 
 Use this rule for a failed transfer or test. Preserve the first failure and
 existing evidence. A completed transfer followed by a test failure is a reason
-to consider corruption during diagnosis. Any diagnostic readback happens as
-part of that diagnosis under the applicable recovery instructions.
+to consider corruption during diagnosis. Use a target-computed checksum
+where available. Stop and report when the target cannot supply it.
 
 1. Stop work and keep the reservation active.
 2. Describe the problem and the last known bench state in the operator's own
