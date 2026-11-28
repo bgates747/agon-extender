@@ -1,7 +1,13 @@
 # Pi-controlled Agon reset
 
-The existing 2N2222 actuator provides ordinary mainboard reset independently
-of the P4. The Pi's physical pin11 / BCM GPIO17 drives the base through 10 kohm;
+The Olimex bench uses the mainboard USB bridge's RTS/Q4 circuit for Pi-controlled
+Agon reset. Smith reported removing the redundant Pi GPIO17/2N2222 wiring on
+November 28, 2026. Use the [USB reset command](#host-reset-command).
+
+## Historical Pi GPIO reset wiring
+
+The former 2N2222 actuator provided ordinary mainboard reset independently
+of the P4. The Pi's physical pin11 / BCM GPIO17 drove the base through 10 kohm;
 physical pin9 / ground joins emitter and mainboard ground. The collector goes
 to Agon Light2 ZDI1 pin2, RST/EN. ZDI1 pins3 and5 are ground. Pin1 is +3.3V and
 is not used. The connector name does not mean the ZDI debug protocol is used. The Rev B
@@ -36,11 +42,9 @@ the GPIO even on command failure; it does not retry automatically.
 
 The Author corrected a miswired ground, requested the pulse while filming,
 then confirmed success with "yay". A fresh service incarnation and stage3
-audio-command receipt were subsequently read back. This establishes functional
+audio-command receipt were subsequently read back. This established functional
 reset/boot and the observed spoken greeting, not oscilloscope timing, broader
-electrical qualification or a formal continuity measurement. This current
-functional observation supersedes the old unresolved-ground warning for normal
-use of this corrected assembly; retain the historical notes as evidence.
+electrical qualification or a formal continuity measurement.
 
 Machine-specific SSH identity and desktop helper path remain in HARDWARE.local.md.
 The P4 is not connected as a reset controller and no P4/VDP firmware operation
@@ -52,7 +56,7 @@ The [Olimex bench procedure](operations/olimex-bench/README.md) governs
 response to an unexpected failure. When recovery is authorized under that
 procedure, the operator uses this sequence for unresponsive input:
 
-1. Send one ordinary Agon reset through the commissioned Pi actuator. Verify
+1. Send one ordinary Agon reset through the commissioned USB RTS circuit. Verify
    fresh EMOS input admission and actual CLI/listener/read handback.
 2. If that attempt fails, reset the P4 through its verified programming device
    without flashing, wait for P4 application/service initialization, then send
@@ -87,11 +91,9 @@ instructions. Replay requires its own authorization.
 
 ## Host reset command
 
-The machine-local bench record selects the commissioned actuator. Do not assume
-that a formerly working Pi GPIO circuit is still connected. An Agon Light2
-USB-serial RTS/Q4 circuit can provide the same shared eZ80/mainboard-VDP reset;
-it is independent of P4 USB and does not replace either processor's firmware.
-For that commissioned alternative, use:
+The Agon Light2 USB-serial RTS/Q4 circuit resets the eZ80 and mainboard VDP
+together, independently of P4 USB. Use the USB configuration from the
+machine-local bench record:
 
 ```sh
 .venv/bin/python scripts/reset_agon_usb.py --config "$USB_RESET_CONFIG" \
@@ -104,11 +106,12 @@ checks identity before opening, requires exclusive serial ownership, asserts
 RTS for 100 ms and releases DTR/RTS together, including handled interruption.
 Its verified form requires a fresh admitted neutral input epoch. Actual CLI
 execution still requires the separate listener/read/EXIT exchange. No serial
-bytes, retry or application replay occurs. A reset bridge can select this fixed
-argv instead of the GPIO command; keep its separate P4 command unchanged.
+bytes, retry or application replay occurs. The Olimex browser bridge uses this
+helper for its Agon command.
 
-The following command remains the Pi GPIO implementation. Use it only when
-the current local record identifies that physical circuit as commissioned.
+### GPIO helper reference
+
+The GPIO helper requires a separately commissioned physical circuit.
 
 From the Extender checkout, after confirming reset authorization and the current
 bench state:
@@ -143,8 +146,8 @@ input admission separately. Do not replay an uncertain pulse automatically.
 ## Browser button through the bench Pi
 
 The header's top-right **Reset Agon** button uses `scripts/reset_bridge.py` on the Pi;
-P4 only serves the UI. The bridge executes the locally selected maintained
-100 ms GPIO or USB RTS actuator pulse described above. A confirmation precedes the request, browser keyboard
+P4 only serves the UI. The Olimex bridge executes the 100 ms USB RTS pulse
+described above. A confirmation precedes the request, browser keyboard
 capture is released, and the operator captures again after boot. Successful reset adds no status text to the layout; failures use a dialog.
 Exit fullscreen to access this header control. Neither page
 load nor video reconnection requests a reset. No automatic retry occurs.
@@ -167,9 +170,8 @@ A successful response proves the pulse command returned, not that Agon booted.
 An uncertain response requires checking Agon before any deliberate second press.
 
 The Olimex AgonLight2 Rev B schematic, sheet 4 (Power Supply/USB), connects
-RESET1 between RST/EN and ground. ZDI1 pin 2 uses that same net. Thus the bench
-transistor and physical button assert the same reset signal. Pulse duration
-and source differ; neither is a power cycle, and neither resets the Extender P4.
+RESET1 between RST/EN and ground. ZDI1 pin 2 uses that same net, which USB RTS
+asserts through Q4. Each of these reset methods leaves the Extender P4 running.
 
 Implementation and bounded test evidence: [REMOTE-003](tasks/REMOTE-003.md).
 
