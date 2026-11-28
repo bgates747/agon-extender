@@ -5,6 +5,7 @@
 #include "extender/storage/webdav/runtime.hpp"
 #endif
 #include "display_status.hpp"
+#include "firmware_status.hpp"
 #include "screen_text.hpp"
 #include "pair_rle.hpp"
 #include "packed_frame.hpp"
@@ -65,6 +66,40 @@ unsigned take(uint8_t*out) noexcept {return runtime.take(out);}
 #if !CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT
 #error "PORT-006 requires CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT"
 #endif
+
+namespace agon::extender::firmware_status {
+namespace {
+portMUX_TYPE mailbox_lock = portMUX_INITIALIZER_UNLOCKED;
+Mailbox mailbox;
+}
+
+void receive(const uint8_t *record, unsigned length) noexcept {
+  portENTER_CRITICAL(&mailbox_lock);
+  mailbox.publish(record, length);
+  portEXIT_CRITICAL(&mailbox_lock);
+}
+
+static esp_err_t handle(httpd_req_t *request) {
+  portENTER_CRITICAL(&mailbox_lock);
+  const Mailbox snapshot = mailbox;
+  portEXIT_CRITICAL(&mailbox_lock);
+
+  constexpr char prefix[] = "{\"record\":\"";
+  constexpr char digits[] = "0123456789abcdef";
+  char response[sizeof prefix + maximum * 2 + 2];
+  char *end = std::copy_n(prefix, sizeof prefix - 1, response);
+  for (unsigned index = 0; index < snapshot.size; ++index) {
+    const auto value = snapshot.bytes[index];
+    *end++ = digits[value >> 4];
+    *end++ = digits[value & 15];
+  }
+  *end++ = '"';
+  *end++ = '}';
+  httpd_resp_set_type(request, "application/json");
+  httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+  return httpd_resp_send(request, response, end - response);
+}
+}  // namespace agon::extender::firmware_status
 
 namespace agon::extender::network {
 // Only HTTP task accesses these after startup; one active video connection.
@@ -429,17 +464,26 @@ bool WiredNetworkService::startHttp() noexcept {
   auto const &assets = web::embeddedBrowserAssets();
   HttpVideoConfig options;
 #if defined(AGON_EXTENDER_CONTROLLER_INPUT)
-  options.max_uri_handlers = 28;
+  options.max_uri_handlers = 29;
   // INPUT-004: the controller status formatter reserves1600B before HTTP/libc
   // calls. A4096B httpd stack overflowed in the dual-host initialization trial.
   // Allow2048B additional PSRAM headroom; retain the panic until bench review
   // identifies the original call site and verifies this bounded mitigation.
   options.stack_bytes = 6144;
 #else
-  options.max_uri_handlers = 22;
+  options.max_uri_handlers = 23;
 #endif
   if (!startServer(assets.data(), assets.size(), options)) return false;
   auto const server = server_.load(std::memory_order_acquire);
+  httpd_uri_t firmware{};
+  firmware.uri = "/diagnostics/firmware-status";
+  firmware.method = HTTP_GET;
+  firmware.handler = &firmware_status::handle;
+  if (httpd_register_uri_handler(server, &firmware) != ESP_OK) {
+    http_fault_ = true;
+    stopHttp();
+    return false;
+  }
 #if defined(AGON_EXTENDER_CONTROLLER_INPUT)
   if(!controller::runtime.routes(server)){
     controller::runtime.stop();

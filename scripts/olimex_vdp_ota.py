@@ -12,6 +12,7 @@ import zlib
 from bench_process import read, record
 from olimex_cli import Observer, returned_output
 from olimex_flash import LAYOUTS, mainboard_rom
+import olimex_firmware_status as firmware_status
 from olimex_p4_app import reboot_pair
 from passive_serial import open_passive_serial
 from reset_agon import wait_boot
@@ -149,6 +150,18 @@ def require_image(verification, spec, selection, *, allow_padded=False):
         raise RuntimeError(f"Independent proof does not establish {selection} image on app{slot}")
     extent = verification.get("verified_extent_bytes")
     digest = verification.get("verified_extent_sha256")
+    if verification.get("verification_method") == firmware_status.METHOD:
+        image = Path(app["path"]).read_bytes()
+        expected = sha256(image).hexdigest()
+        if (extent != app["bytes"] or extent != len(image) or digest != expected
+                or expected != app["sha256"] or verification.get("readback") is not None):
+            raise RuntimeError("Stored runtime VDP proof differs from its image pin")
+        observed = firmware_status.verify_snapshot(bytes.fromhex(verification["runtime_snapshot"]),
+                                                   int(verification["runtime_challenge"], 16),
+                                                   slot, len(image), expected)
+        if observed["runtime_boot_nonce"] != verification.get("runtime_boot_nonce"):
+            raise RuntimeError("Stored runtime boot nonce differs from the snapshot")
+        return
     if verification.get("verification_method") == FLASH_DIGEST_METHOD:
         image = Path(app["path"]).read_bytes()
         expected_md5 = md5(image, usedforsecurity=False).hexdigest()
@@ -186,7 +199,8 @@ def installed(inventory, spec, selection, *, receipt_path=None, allow_padded=Fal
     require_image(verification, spec, selection, allow_padded=allow_padded)
     fields = ("sha256", "slot", "verified_extent_bytes", "verified_extent_sha256", "readback",
               "verification_method", "target_flash_md5", "expected_flash_md5",
-              "partition_table_sha256", "ota_selector_sha256")
+              "partition_table_sha256", "ota_selector_sha256", "runtime_challenge", "runtime_snapshot",
+              "runtime_boot_nonce")
     if (inventory["components"]["native_vdp_sha256"] != entry["sha256"]
             or Path(verification["verification_receipt"]).resolve() != path
             or any(verification.get(key) != entry.get(key) for key in fields)):
@@ -220,7 +234,10 @@ def stage_proof(target, root, selection, app):
         if read(root / "stage" / f"flash-{selection}-cache.json") != expected:
             raise RuntimeError(f"FLASH {selection} cache evidence differs from the pinned image for {path}")
         return
-    path = staging_path(target, selection)
+    require_staged_file(root, staging_path(target, selection), app)
+
+
+def require_staged_file(root, path, app):
     receipts = [file for file in (root / "stage").glob("stage-file-*.receipt.json")
                 if read(file)["target"] == path]
     if len(receipts) != 1:
@@ -354,13 +371,30 @@ def replace(target, spec, selection, image, table, begin):
     else:
         check_updater(target)
     cached = cached_app(spec, selection) if not target.offboard else None
-    boot_before_flash = invoke_flash(target, selection, spec[f"{selection}_app"], begin,
-                                     expected_crc=zlib.crc32(image), cached_path=cached)
+    mode = getattr(target, "firmware_proof", None)
+    selection_slot = spec[f"{selection}_slot"]
+    if mode and selection in mode.get("vdp_status", []):
+        path = cached or staging_path(target, selection)
+        boot_before_flash, announced = firmware_status.structured_flash(
+            target, mode["tool_sd"], "vdp", path, image, begin)
+        if selection_slot is not None and selection_slot != announced:
+            raise RuntimeError("Structured FLASH chose a different slot from the pinned job")
+        selection_slot = announced
+        time.sleep(8)
+    else:
+        boot_before_flash = invoke_flash(target, selection, spec[f"{selection}_app"], begin,
+                                         expected_crc=zlib.crc32(image), cached_path=cached)
     reboot_pair(target, boot_before_flash)
     mos_witness(target, "after-flash-mos")
     target.validate_ports()
     target.idle()
-    before, proof = app_digest(target, spec[f"{selection}_slot"], table, image)
+    if mode and selection in mode.get("runtime", []):
+        proof = firmware_status.runtime_proof(target, mode["tool_sd"], image, selection_slot)
+        mos_witness(target, "after-verification-mos")
+        target.validate_ports()
+        target.idle()
+        return proof, target.keyboard()["boot"]
+    before, proof = app_digest(target, selection_slot, table, image)
     target.validate_ports()
     target.idle()
     pulse(target.reset_config)

@@ -19,6 +19,7 @@ from urllib.request import urlopen
 import bench_process
 import olimex_p4_app
 import olimex_vdp_ota
+import olimex_firmware_status as firmware_status
 from olimex_cli import Observer, completion_markers
 from olimex_flash import check_extent, flash_application, flash_mos, mainboard_programmer, mainboard_rom
 from passive_serial import open_passive_serial
@@ -73,7 +74,7 @@ def sd_path(path, roots):
 
 
 def phases(kit, *, enter_cwd=False):
-    components = [name for name in COMPONENTS if name in kit["firmware"]]
+    components = firmware_order(kit)
     invocation = list(fixture_runs(kit))
     if "human_start" in kit:
         invocation = ["preload"] if kit["human_start"] == "preload" else []
@@ -81,6 +82,11 @@ def phases(kit, *, enter_cwd=False):
             invocation = ["enter-cwd"]
     return (["stage"] + [f"install-{name}" for name in components] + invocation
             + [f"restore-{name}" for name in reversed(components)] + ["handback"])
+
+
+def firmware_order(kit):
+    order = ("p4", "emos", "mainboard") if "flashproof" in kit else COMPONENTS
+    return [name for name in order if name in kit["firmware"]]
 
 
 def fixture_runs(kit):
@@ -245,8 +251,26 @@ def preflight(kit):
     if not re.fullmatch(r"[a-z0-9-]{1,36}", kit["namespace"]):
         raise ValueError("Invalid fixture namespace")
     ota = olimex_vdp_ota.spec_for(kit)
+    if "flashproof" in kit:
+        cfg = kit["flashproof"]
+        if (not named or manual or not uart_transfer(kit)
+                or set(cfg) - {"tool", "runtime", "vdp_status", "mos_status"}
+                or not set(cfg) & {"runtime", "vdp_status", "mos_status"}
+                or (set(cfg) & {"runtime", "vdp_status"} and not ota)
+                or ("mos_status" in cfg and "emos" not in kit["firmware"])):
+            raise ValueError("FLASH proof requires a named automated UART firmware job")
+        for setting in ("runtime", "vdp_status", "mos_status"):
+            if setting not in cfg:
+                continue
+            legs = cfg[setting]
+            if (not isinstance(legs, list) or not legs or len(legs) > 2
+                    or any(leg not in ("candidate", "restore") for leg in legs) or len(set(legs)) != len(legs)):
+                raise ValueError(f"Invalid FLASH proof phases for {setting}")
+        if not 0 < len(pinned(cfg["tool"])) <= 0x8000:
+            raise ValueError("FLASH proof utility does not fit MOSlet RAM")
     if ota:
-        if set(kit["firmware"]) != {"mainboard"} or not named or manual or not uart_transfer(kit):
+        if (set(kit["firmware"]) != {"mainboard"} and "flashproof" not in kit
+                or not named or manual or not uart_transfer(kit)):
             raise ValueError("Agon Flash requires an automated named schema-3 mainboard-only job with UART staging")
         olimex_vdp_ota.validate(ota, pinned)
     for component, spec in kit["firmware"].items():
@@ -268,6 +292,8 @@ def preflight(kit):
 
 
 def offboard_proof(kit, job_sha, option):
+    if "flashproof" in kit:
+        raise ValueError("Offboard FLASH proof packets do not yet bind relay firmware and the utility")
     spec = olimex_vdp_ota.spec_for(kit)
     if not uart_transfer(kit) or "fixtures" not in kit or (kit["firmware"] and spec is None):
         raise ValueError("Offboard staging requires a named UART job using production or Agon Flash")
@@ -314,6 +340,8 @@ class Bench:
         self.install_dir = "/extender/install/" + kit["namespace"]
         self.lock = None
         self.offboard = None
+        self.firmware_proof = ({**kit["flashproof"], "tool_sd": f"{self.install_dir}/flashproof.bin"}
+                               if "flashproof" in kit else None)
 
     def own(self):
         if self.lock is None or self.lock.closed:
@@ -461,6 +489,8 @@ class Bench:
             job = self.kit["fixture"]
             sources = {job["sd_program"]: job["agon"]}
         payloads = {destination: pinned(spec) for destination, spec in sources.items()}
+        if mode := getattr(self, "firmware_proof", None):
+            payloads[mode["tool_sd"]] = pinned(mode["tool"])
         firmware_cache = {}
         if include_emos and "emos" in self.kit["firmware"]:
             emos = self.kit["firmware"]["emos"]
@@ -663,8 +693,14 @@ class Bench:
 
         if component == "emos":
             sd_rom = f"{self.install_dir}/{selection}.bin"
-            olimex_vdp_ota.check_updater(self, rom=sd_rom)
-            result = flash_mos(self, sd_rom, image, begin)
+            mode = getattr(self, "firmware_proof", None)
+            if mode and selection in mode.get("mos_status", []):
+                root = job_root or self.out.parent
+                olimex_vdp_ota.require_staged_file(root, mode["tool_sd"], mode["tool"])
+                result = firmware_status.flash_mos(self, mode["tool_sd"], sd_rom, image, begin)
+            else:
+                olimex_vdp_ota.check_updater(self, rom=sd_rom)
+                result = flash_mos(self, sd_rom, image, begin)
         else:
             table = pinned(spec["partition_table"])
             if component == "p4":
@@ -711,6 +747,7 @@ class Bench:
         inventory = bench_process.read(self.config["inventory"])
         entry = bench_process.read(root / "stage" / "flash-entry.json")
         replacing = spec["candidate_slot"] is None
+        prior = None
         if replacing and selection == "candidate":
             if entry["supersedes"] != inventory.get("pending_operation"):
                 raise RuntimeError("The pending mainboard FLASH changed after staging")
@@ -724,7 +761,15 @@ class Bench:
             companions = olimex_vdp_ota.companion_pins(inventory)
             if replacing:
                 spec = {**spec, "restore_slot": 1 - prior["slot"]}
-        if entry["companions"] != companions:
+        expected_companions = dict(entry["companions"])
+        if mode := getattr(self, "firmware_proof", None):
+            for role, field in olimex_vdp_ota.COMPANIONS.items():
+                if partner := self.kit["firmware"].get(role):
+                    pin = partner["candidate_app"] if role == "p4" else partner["candidate_write"]
+                    expected_companions[field] = pin["sha256"]
+            if selection in mode.get("runtime", []) or selection in mode.get("vdp_status", []):
+                olimex_vdp_ota.require_staged_file(root, mode["tool_sd"], mode["tool"])
+        if expected_companions != companions:
             raise RuntimeError("The production P4 or EMOS identity changed after staging")
         app = spec[f"{selection}_app"]
         image = pinned(app)
@@ -749,6 +794,9 @@ class Bench:
             self.update_inventory(inventory)
 
         selected, boot = olimex_vdp_ota.replace(self, spec, selection, image, table, begin)
+        nonce = selected.get("runtime_boot_nonce")
+        if nonce and prior and prior.get("runtime_boot_nonce") == nonce:
+            raise RuntimeError("New VDP firmware proof repeats the previous VDP boot nonce")
         slot = selected["slot"]
         if bench_process.read(self.config["inventory"]) != inventory:
             raise RuntimeError("Firmware inventory changed during FLASH verification")
@@ -758,7 +806,7 @@ class Bench:
             "component": "native_vdp", "selection": selection, "method": "agon-flash-v1.9",
             "verified_extent_sha256": app["sha256"], "verified_extent_bytes": app["bytes"],
             "boot_cli_ready": True, "mos_boot": boot,
-            "companions": entry["companions"], "verified_epoch": time.time(),
+            "companions": companions, "verified_epoch": time.time(),
             "verification_receipt": str(receipt_path.resolve()),
             "status": "verified-standard" if selection == "restore" and slot == 0 else "verified-exception",
         }
@@ -961,9 +1009,7 @@ class Bench:
         if inventory.get("pending_operation"):
             raise RuntimeError("Unreconciled firmware operation. Inspect the inventory and original write evidence")
         changed, restores = [], {}
-        for component in reversed(COMPONENTS):
-            if component not in self.kit["firmware"]:
-                continue
+        for component in reversed(firmware_order(self.kit)):
             spec = self.kit["firmware"][component]
             role, field = INVENTORY[component]
             operation = next((phase for phase in reversed(history)
@@ -1004,7 +1050,7 @@ class Bench:
             if component == "mainboard" and olimex_vdp_ota.spec_for(self.kit):
                 restore.firmware(component, "restore", job_root=root)
             else:
-                restore.firmware(component, "restore")
+                restore.firmware(component, "restore", job_root=root)
             restores[component] = folder
         self.handback(restores)
 
