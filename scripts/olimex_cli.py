@@ -89,6 +89,8 @@ def report_run_result(captured, command, prompt, success, failure):
     output = [line for line in lines if line]
     if any(line.startswith(failure) for line in output):
         outcome = "failed"
+    elif success is None:
+        outcome = "returned"
     elif output and output[-1] == success:
         outcome = "passed"
     else:
@@ -197,7 +199,10 @@ class Observer:
 
     def run_report(self, command, prompt, success, failure, seconds):
         """Prove RUN returned before exposing any report for collection."""
-        success, failure = completion_markers(success, failure)
+        if success is None:
+            failure = marker_bytes(failure)
+        else:
+            success, failure = completion_markers(success, failure)
 
         return self.exchange("run", command,
                              lambda data: report_run_result(data, command, prompt, success, failure),

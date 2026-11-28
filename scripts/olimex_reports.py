@@ -29,12 +29,15 @@ STATUS = re.compile(
 
 def validate(kit, pinned):
     cfg = kit["report_lifecycle"]
-    if (set(cfg) != {"project", "fixture", "mode", "firmware"}
+    if (set(cfg) - {"verdict"} != {"project", "fixture", "mode", "firmware"}
             or kit.get("schema", 3) != 3 or "fixtures" not in kit
             or "human_start" in kit or kit["firmware"]):
         raise ValueError("Report lifecycle requires a named, production-only automated schema 3 job")
     if cfg["mode"] not in ("token-v1", "legacy"):
         raise ValueError("Unknown report lifecycle mode")
+    if "verdict" in cfg and (cfg["verdict"] != "report" or cfg["mode"] != "token-v1"
+                             or kit.get("transfer") != "uart"):
+        raise ValueError("Report verdicts require a token-v1 report lifecycle with UART")
     if (set(cfg["firmware"]) != FIRMWARE or any(
             not re.fullmatch(r"[a-f0-9]{64}", value) for value in cfg["firmware"].values())):
         raise ValueError("Report lifecycle requires the three installed firmware pins")
@@ -202,6 +205,12 @@ class Lifecycle:
         self.config = bench.kit["report_lifecycle"]
         self.agon_boot = agon_boot
 
+    def uses_uart(self):
+        return self.bench.kit.get("transfer") == "uart"
+
+    def listener_command(self):
+        return "EMOS sdserve --fast /" if self.uses_uart() else "EMOS sdserve --fast --parallel /"
+
     def custody(self):
         return lease(self.bench.config["report_lease_state"], self.owner)
 
@@ -243,7 +252,7 @@ class Lifecycle:
         before = self.fence()
         if any(before[key] != stage["fence"][key] for key in ("lease", "firmware", "p4_boot")):
             raise RuntimeError("Staging custody or baseline changed")
-        self.bench.start_listener("report-fresh", "EMOS sdserve --fast --parallel /")
+        self.bench.start_listener("report-fresh", self.listener_command())
         collisions = []
         with self.metadata("fresh") as client:
             for path in job["results"]:
@@ -264,11 +273,13 @@ class Lifecycle:
         return attempt
 
     def download(self, journal, remote, archive):
+        uart = self.uses_uart()
         client = StagedClient(self.bench.url, journal)
         try:
             known = client.state.get("job") or client.state.get("last")
             if known and (known.get("remote") != remote or known.get("destination") != str(archive.absolute())
-                          or known.get("operation") != "get" or not known.get("require_parallel")):
+                          or known.get("operation") != "get"
+                          or not known.get("require_uart" if uart else "require_parallel")):
                 raise RuntimeError("Retained transfer belongs to a different report")
             if client.state.get("job"):
                 receipt = client.resume()
@@ -277,13 +288,15 @@ class Lifecycle:
                     raise RuntimeError("Missing completed staged transfer proof")
                 receipt = known["result"]
             else:
-                receipt = client.begin("get", remote, destination=archive, require_parallel=True)
+                carrier = {"require_uart": True} if uart else {"require_parallel": True}
+                receipt = client.begin("get", remote, destination=archive, **carrier)
         finally:
             client.close()
         length = archive.stat().st_size
         if not 0 <= length <= QUOTA or receipt["size"] != length or receipt["bytes"] != length:
             raise RuntimeError("Collected bytes differ from the transfer receipt")
-        if receipt["payload_carrier"] != ("parlio" if length else "empty-control"):
+        carrier = "uart" if uart else "parlio"
+        if receipt["payload_carrier"] != (carrier if length else "empty-control"):
             raise RuntimeError("Unexpected report carrier")
         return receipt
 
@@ -325,7 +338,7 @@ class Lifecycle:
             if listener["boot"] not in prior:
                 raise RuntimeError("An unbound listener is active; keep its state")
         else:
-            self.bench.start_listener("report-collect", "EMOS sdserve --fast --parallel /")
+            self.bench.start_listener("report-collect", self.listener_command())
             listener = self.bench.get("/sd/status")
         publish(origin / f"report-listener-{self.bench.out.name}.json",
                 {"boot": listener["boot"], "fence": current})

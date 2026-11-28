@@ -17,7 +17,7 @@ from urllib.request import urlopen
 import bench_process
 import olimex_p4_app
 import olimex_reports as reports
-from olimex_cli import LIMIT, Observer, completion_markers, report_run_result
+from olimex_cli import LIMIT, Observer, completion_markers, marker_bytes, report_run_result
 from olimex_flash import check_extent, flash_application, mainboard_programmer
 from passive_serial import open_passive_serial
 from reset_agon import status, wait_boot
@@ -116,7 +116,7 @@ def listener_batch(job):
     return f"RUN &{job['address']}\r\n{PARALLEL_LISTENER}\r\n".encode("ascii")
 
 
-def validate_fixture(job, schema, *, named, manual=False):
+def validate_fixture(job, schema, *, named, manual=False, report_verdict=False):
     sd_path(job["sd_program"], ("/test",))
     if named:
         if "sd_result" in job or "expected_agon" in job or "p4_probe" in job:
@@ -151,7 +151,10 @@ def validate_fixture(job, schema, *, named, manual=False):
     else:
         if not 0 < job["seconds"] <= 1800:
             raise ValueError("Invalid fixture time bound")
-        completion_markers(job["success"], job["failure"])
+        if report_verdict:
+            marker_bytes(job["failure"])
+        else:
+            completion_markers(job["success"], job["failure"])
     if schema in (2, 3):
         inputs = fixture_inputs(job)
         if named and any(cwd not in PurePosixPath(path).parents for path in inputs):
@@ -186,7 +189,9 @@ def preflight(kit):
     manual = "human_start" in kit
     if manual and (kit["human_start"] not in ("stage-only", "preload") or not named or len(jobs) != 1):
         raise ValueError("Human start requires stage-only or preload and exactly one named fixture")
-    targets = [path for job in jobs for path in validate_fixture(job, schema, named=named, manual=manual)]
+    report_verdict = kit.get("report_lifecycle", {}).get("verdict") == "report"
+    targets = [path for job in jobs for path in validate_fixture(
+        job, schema, named=named, manual=manual, report_verdict=report_verdict)]
     if named:
         directories = [PurePosixPath(job["cwd"].lower()) for job in jobs]
         if len(set(directories)) != len(jobs) or any(
@@ -312,7 +317,15 @@ class Bench:
     def cli(self, label="cli"):
         if not re.fullmatch(r"[a-zA-Z0-9_-]+", label):
             raise ValueError("Invalid CLI observation label")
-        self.listener(label, LISTENER, lambda client: None)
+        if getattr(self, "reports", None) and self.reports.uses_uart():
+            with open_passive_serial(self.c["ports"][0], timeout=0.2) as reader:
+                with (self.out / f"{label}.bin").open("xb") as transcript:
+                    observer = Observer(reader, transcript, self.type_line)
+                    self.type_line(f"{label}-mirror-on", "VDU 2")
+                    prompt = observer.witness(label)
+                    observer.mirror_off(prompt, f"{label}-mirror-off")
+        else:
+            self.listener(label, LISTENER, lambda client: None)
 
     def emos_install_inputs(self):
         payloads, results = {}, []
@@ -349,7 +362,8 @@ class Bench:
 
         if schema in (2, 3):
             results = [path for job in jobs for path in fixture_results(job)]
-            self.stage_parallel(payloads, [*results, *expected_absent], existing)
+            self.stage_parallel(payloads, [*results, *expected_absent], existing,
+                                require_uart=self.kit.get("transfer") == "uart")
             return
 
         def transfer(client):
@@ -383,21 +397,25 @@ class Bench:
 
         self.listener("stage", LISTENER, transfer)
 
-    def stage_parallel(self, payloads, result_paths, existing):
-        capabilities = self.get("/sd/fast")
+    def stage_parallel(self, payloads, result_paths, existing, *, require_uart=False):
         both = self.kit.get("schema", DEFAULT_SCHEMA) == 3
-        if capabilities.get("parallel_required_supported") is not True:
-            raise RuntimeError("P4 does not support required parallel uploads")
-        if both and capabilities.get("parallel_get_required_supported") is not True:
-            raise RuntimeError("P4 does not support required parallel downloads")
-        self.start_listener("stage", PARALLEL_LISTENER)
+        if not require_uart:
+            capabilities = self.get("/sd/fast")
+            if capabilities.get("parallel_required_supported") is not True:
+                raise RuntimeError("P4 does not support required parallel uploads")
+            if both and capabilities.get("parallel_get_required_supported") is not True:
+                raise RuntimeError("P4 does not support required parallel downloads")
+        self.start_listener("stage", LISTENER if require_uart else PARALLEL_LISTENER)
         targets = [*payloads, *result_paths]
         client = Client(self.url, self.out / "sd-stage-metadata.json", timeout=12)
         try:
             client.connect(require_fast=True)
             hello = client.rpc(1)
             required = 0x180 if both else 0x80
-            if len(hello) != 8 or struct.unpack_from("<H", hello, 6)[0] & required != required:
+            caps = struct.unpack_from("<H", hello, 6)[0] if len(hello) == 8 else None
+            if require_uart and (caps is None or caps & 0x180):
+                raise RuntimeError("The foreground listener is not UART-only")
+            if not require_uart and (caps is None or caps & required != required):
                 raise RuntimeError("The foreground listener lacks the required parallel capabilities")
             for directory in sorted({str(PurePosixPath(path).parent) for path in targets}):
                 if self.reuse_stage is None:
@@ -408,11 +426,12 @@ class Bench:
                     if remote is None or remote[1] & 16 or remote[0] != len(payloads[path]):
                         raise RuntimeError(f"Previously staged file is missing or differs in size: {path}")
                 elif remote is not None:
-                    raise RuntimeError(f"Parallel staging requires a fresh target: {path}")
+                    raise RuntimeError(f"Staging requires a fresh target: {path}")
         finally:
             client.lock.close()
 
         uploads = payloads.items() if self.reuse_stage is None else ()
+        carrier = {"require_uart": True} if require_uart else {"require_parallel": True}
         for number, (path, payload) in enumerate(uploads):
             prefix = self.out / f"stage-file-{number:02d}"
             source = prefix.with_suffix(".bin")
@@ -420,8 +439,7 @@ class Bench:
                 stream.write(payload)
             staged = StagedClient(self.url, prefix.with_suffix(".json"))
             try:
-                result = staged.begin("put", path, source=source, activate=True,
-                                      require_parallel=True)
+                result = staged.begin("put", path, source=source, activate=True, **carrier)
                 bench_process.record(prefix.with_suffix(".receipt.json"),
                                      {"target": path, "result": result})
             finally:
@@ -593,7 +611,11 @@ class Bench:
                     argument = " " + attempt["token"] if attempt["mode"] == "token-v1" else ""
                     command = f"RUN &{job['address']}{argument}"
                     transcript_start = transcript.tell()
-                    witness = observer.run_report(command, prompt, job["success"], job["failure"], job["seconds"])
+                    report_verdict = self.reports.config.get("verdict") == "report"
+                    success = None if report_verdict else job["success"]
+                    witness = observer.run_report(command, prompt, success, job["failure"], job["seconds"])
+                    if report_verdict and self.reports.fence() != attempt["fence"]:
+                        raise RuntimeError("Custody or boot changed during RUN")
                     transcript.flush()
                     os.fsync(transcript.fileno())
                     path = output_dir / transcript_file
@@ -612,7 +634,7 @@ class Bench:
             reports.publish(self.out / "reports-pending.json", {
                 "attempt": attempt["token"], "paths": attempt["paths"], "collection": "pending-pc-copy",
             })
-            if witness["outcome"] != "passed":
+            if witness["outcome"] == "failed":
                 raise RuntimeError("Fixture failed; report collection is pending")
         elif attempt:
             self.finish_reports(self.out, job, attempt, witness)
@@ -621,7 +643,7 @@ class Bench:
 
     def finish_reports(self, origin, job, attempt, witness):
         valid = self.reports.collect(origin, job, attempt, witness)
-        if witness["outcome"] != "passed" or not valid:
+        if witness["outcome"] == "failed" or not valid:
             raise RuntimeError("Fixture or report failed; see the attempt and per-report receipts")
 
     def collect_results(self, job, output_dir, named, *, listener_online=False):
@@ -872,14 +894,16 @@ def original_report_run(args, run, kit, binding):
     attempt = bench_process.read(origin / "report-attempt.json")
     witness = bench_process.read(origin / "report-run.json")
     job = fixture_runs(kit)[run]
-    mode = kit["report_lifecycle"]["mode"]
+    config = kit["report_lifecycle"]
+    mode = config["mode"]
+    success = "returned" if config.get("verdict") == "report" else "passed"
     argument = f" {attempt['token']}" if mode == "token-v1" else ""
     command = f"RUN &{job['address']}{argument}"
     if (attempt["phase"] != run or attempt["mode"] != mode or attempt["binding"] != binding
             or attempt["program"] != job["sd_program"] or attempt["fixture"] != job["agon"]["sha256"]
             or attempt["paths"] != job["results"]
             or not re.fullmatch(reports.TOKEN, attempt["token"]) or witness["token"] != attempt["token"]
-            or witness["command"] != command or witness["outcome"] not in ("passed", "failed")
+            or witness["command"] != command or witness["outcome"] not in (success, "failed")
             or bench_process.read(origin / "dispatch-run.json")["command"] != command):
         raise RuntimeError("The original RUN and report attempt do not agree")
     return origin, job, attempt, witness
@@ -920,7 +944,10 @@ def import_reports(args, phase, run, kit, config):
         if len(transcript) != transcript_size or sha256(transcript).hexdigest() != witness["transcript_sha256"]:
             raise RuntimeError("Original RUN transcript differs")
         prompt = f"{job['cwd']} *".encode("ascii")
-        success, failure = completion_markers(job["success"], job["failure"])
+        if kit["report_lifecycle"].get("verdict") == "report":
+            success, failure = None, marker_bytes(job["failure"])
+        else:
+            success, failure = completion_markers(job["success"], job["failure"])
         start = witness.get("transcript_start", 0)
         if type(start) is not int or not 0 <= start < transcript_size:
             raise RuntimeError("Invalid original RUN transcript start")
@@ -933,7 +960,7 @@ def import_reports(args, phase, run, kit, config):
         reports.sync_directory(args.out)
         results = reports.import_pc_reports(source, output, origin, job, attempt, witness)
         accepted = all(result["accepted"] for result in results)
-        passed = accepted and witness["outcome"] == "passed"
+        passed = accepted and witness["outcome"] != "failed"
         reports.publish(output / "import-summary.json", {
             "job_sha256": args.sha256, "attempt": attempt["token"], "run": run,
             "run_exit": code, "workload": witness["outcome"], "reports_accepted": accepted,
@@ -959,6 +986,9 @@ def stage_reuse(args, kit, owner, binding):
     for number, (path, item) in enumerate(payloads.items()):
         prefix = source / f"stage/stage-file-{number:02d}"
         receipt = bench_process.read(prefix.with_suffix(".receipt.json"))
+        if kit.get("transfer") == "uart" and receipt["result"].get("payload_carrier") != (
+                "uart" if item["bytes"] else "empty-control"):
+            raise RuntimeError(f"Original upload did not prove the UART carrier for {path}")
         if (receipt["target"] != path or receipt["result"]["size"] != item["bytes"]
                 or receipt["result"]["bytes"] != item["bytes"] or receipt["result"]["error"] != 0
                 or reports.digest(prefix.with_suffix(".bin")) != item["sha256"]):

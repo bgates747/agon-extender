@@ -487,7 +487,10 @@ class PcImport(unittest.TestCase):
 
     def write_witness(self, outcome="passed"):
         output = [save_line(path, len(self.data)) for path in (A, B)]
-        output.append("PASS" if outcome == "passed" else "FAIL workload")
+        if outcome == "passed":
+            output.append("PASS")
+        elif outcome == "failed":
+            output.append("FAIL workload")
         prompt = f"{self.job['cwd']} *"
         prefix = (prompt + self.command + "\r\n" + "\r\n".join(output) + "\r\n" + prompt).encode()
         self.trace.write_bytes(prefix + b"CD /\r\n/ *")
@@ -518,6 +521,34 @@ class PcImport(unittest.TestCase):
         self.assertEqual({path: path.read_bytes() for path in original}, original)
         with self.assertRaises(FileExistsError):
             self.run_import()
+
+    def test_report_verdict_without_console_pass_line(self):
+        self.kit["report_lifecycle"]["verdict"] = "report"
+        self.kit["transfer"] = "uart"
+        del self.job["success"]
+        self.manifest.write_text(json.dumps(self.kit))
+        args = argparse.Namespace(out=self.evidence, job=self.manifest, config=self.config,
+                                  sha256=reports.digest(self.manifest), defer_results=True)
+        config = bench_process.read(self.config)
+        phase = "run-direct"
+        argv = olimex_bench.child_argv(args, phase)
+        for name in ("child-started.json", "supervisor-started.json"):
+            path = self.origin / name
+            row = bench_process.read(path)
+            row["argv"] = argv
+            path.write_text(json.dumps(row))
+        binding = olimex_bench.operation_binding(args, config)
+        path = self.origin / "report-attempt.json"
+        path.write_text(json.dumps(bench_process.read(path) | {"binding": binding}))
+        (self.origin / "operation-binding.json").write_text(json.dumps(binding))
+        self.write_witness(outcome="returned")
+        code, _, summary = self.run_import()
+        self.assertEqual(code, 0)
+        self.assertEqual(summary["workload"], "returned")
+        (self.source / "POSE.BIN").write_bytes(HEADER + b"bad")
+        code, _, summary = self.run_import(2)
+        self.assertEqual(code, 1)
+        self.assertFalse(summary["passed"])
 
     def test_wrong_attempt_and_missing_output_can_be_corrected_without_losing_evidence(self):
         stale = b"OLXR1 ffffffffffffffff\nabc"

@@ -19,6 +19,7 @@ firmware and mirrored MOS command output. Declare a `report_lifecycle` object:
 | `project`, `fixture` | Lowercase names with letters, digits and hyphens. Start with a letter and use at most 24 characters each. |
 | `mode` | `token-v1` for new producers. `legacy` for a reviewed single-writer fixture with an unchanged existing report format. |
 | `firmware` | `native_vdp_sha256`, `p4_app_sha256`, and `emos_rom_sha256` from the approved installed images. The local inventory must point to matching boot-ready verification receipts. |
+| `verdict` | Optional `report` with `token-v1` and top-level `"transfer": "uart"`. The pinned validators decide the verdict after checking the exact attempt. The runner still proves command execution, boot continuity and MOS return. |
 
 Each arm's working directory is `/test/<project>/<fixture>/<arm>`. List each
 absolute result path in the existing `results` array. The result must be in
@@ -58,7 +59,11 @@ Byte counts are decimal and include the envelope. Stages are `saved`,
 `open`, `write`, `short`, and `close`. The two error fields carry raw
 MOS FatFS result codes in decimal. The helper returns `saved` only when
 the entire count was written and close returned zero. A workload failure
-can still save a report. Emit the workload verdict independently.
+can still save a report. Emit the workload verdict independently for existing
+jobs. With `"verdict": "report"`, the payload supplies the verdict and the
+`success` console marker is optional. Keep the save status and the configured
+`failure` prefix for command or fixture errors. Deferred collection records
+the returned command and leaves the verdict pending until validation.
 A failed write or close leaves the SD copy for disposition.
 
 The [AgonDev fixture example](../../../examples/olimex-report/README.md)
