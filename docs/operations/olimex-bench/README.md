@@ -13,10 +13,12 @@ procedure if a required transfer cannot proceed.
 
 Until Smith lifts this restriction, use only the FLASH utility for mainboard
 VDP and VDPlet firmware changes on Olimex, including restoration. Preflight
-requires `firmware.mainboard.method` to be `agon-flash`. The USB programmer
-checks the selected slot and requests an ESP32-computed digest of the new
-image. Full binary readback over either USB programmer is prohibited. If
-the required checksum is unavailable, stop and report the blocker.
+requires `firmware.mainboard.method` to be `agon-flash`. Reuse an existing
+verified receipt for unchanged firmware. When a new installed-image proof is
+needed, prefer a qualified non-USB method. If the image or bench setup cannot
+provide equivalent proof by that route, use the compact checksum procedure
+below. Full binary readback over either USB programmer is prohibited. If the
+required checksum is unavailable, stop and report the blocker.
 If FLASH cannot perform the required change, follow the bench stop procedure.
 
 For a new or adapted fixture, start with [Prepare an Olimex test job](AUTHORING.md).
@@ -359,17 +361,33 @@ phases. A human verdict requires no script or synthetic result file.
 
 Use the standard mainboard phases with `firmware.mainboard.method` set to
 `agon-flash`. FLASH v1.9 reports the on-card CRC before it sends the image
-over the onboard UART and selects the alternate slot. During each bounded
-read-only USB programmer session, the Pi checks the board identity, reads
-the 4 KiB partition table sector and 8 KiB OTA selector, then requests a
-16-byte MD5 from the ESP32 for the exact selected application range. The Pi
-matches it to the MD5 of the SHA-256-pinned source image, restarts Agon, and
-proves MOS responds. The receipt records both digests, the verified range,
-the slot and the MOS witness. A sync failure still stops verification. A
-failed verification leaves the write pending and never triggers another
-FLASH or a full read automatically. The authorized packet covers both
-read-only sessions and the production return slot. See
-[mainboard FLASH jobs](AUTHORING.md#mainboard-flash-jobs) for the manifest.
+over the onboard UART and selects the alternate slot. That CRC verifies the
+SD input. A write acknowledgement and working MOS do not independently
+verify the installed image.
+
+1. When verified inventory already establishes the unchanged required image
+   and slot, reuse that evidence. Skip a new programmer connection, checksum
+   and firmware write.
+2. After a write or when the installed image is genuinely uncertain, use
+   a qualified non-USB route if it proves the required image and slot. For
+   example, a qualified runtime verifier can return a fresh target-computed
+   checksum of the exact installed range, the configured slot and the
+   running slot over the Agon and Extender link. The packet must pin the
+   evidence method for both install and restore. A banner, FLASH input CRC
+   or a reference hash by itself is insufficient.
+3. Stock VDP and the current maintained runner have no qualified non-USB
+   replacement for that exact-image proof. When the proof is required,
+   use one bounded read-only USB session. The Pi checks the board identity,
+   reads the 4 KiB table sector and 8 KiB selector, and requests the ESP32's
+   16-byte MD5 for the exact selected application range. Compare it to the
+   pinned local image, restart Agon, and prove MOS responds.
+4. If the selected verification route cannot provide the checksum, or
+   USB ROM sync fails, stop and report which proof was unavailable. Keep
+   any pending write and existing custody. Do not switch to a full binary
+   download or repeat FLASH to obtain verification. Historical full-read
+   helpers and launchers are outside the current procedure.
+
+See [mainboard FLASH jobs](AUTHORING.md#mainboard-flash-jobs) for the manifest.
 
 | Phase | What the Pi operator does |
 | --- | --- |

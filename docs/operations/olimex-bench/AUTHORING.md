@@ -221,6 +221,14 @@ restore files. The local Olimex v0.3.0 runtime is under
 
 ## Mainboard FLASH jobs
 
+Plan the verification transport independently of the FLASH writer. Reuse
+verified unchanged inventory, and prefer qualified non-USB installed-image
+proof when the expected firmware and packet support it. Name the proof
+for both candidate and production return. The standard stock runner uses
+a compact USB checksum only when new image proof is required. Full binary
+readback is prohibited. If there is no usable checksum path, stop and
+report the missing proof.
+
 Use schema 3 and named, automated fixtures with the default UART carrier.
 The Pi starts `EMOS sdserve --fast /` and submits
 whole files to the existing P4 staging worker. P4 exchanges checksum-free
