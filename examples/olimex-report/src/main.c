@@ -16,6 +16,8 @@ int main(int argc, char **argv)
         puts("OLXREPORT FAIL: report I/O");
         return 1;
     }
+#ifndef OLX_REPORT_ONLY
     puts("OLXREPORT PASS");
+#endif
     return 0;
 }

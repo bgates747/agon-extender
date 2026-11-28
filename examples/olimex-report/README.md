@@ -18,3 +18,10 @@ See the [packet contract](../../docs/operations/olimex-bench/REPORT-LIFECYCLE.md
 for the manifest, serial grammar, validator arguments and recovery commands.
 Use the installed firmware receipts from the actual approved pilot when
 preparing its manifest. Keep build outputs and physical evidence outside Git.
+
+# Report-only variant
+
+Build with `make REPORT_ONLY=1` in a fresh build directory or checkout. Pair
+that binary with the `"verdict": "report"` setting in the report lifecycle
+and a UART job. The fixture reports its save status and any error, and the
+pinned validator decides the workload verdict from the report.
