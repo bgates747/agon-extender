@@ -25,7 +25,7 @@ from olimex_flash import check_extent, flash_application, flash_mos, mainboard_p
 from passive_serial import open_passive_serial
 from reset_agon import status
 from reset_agon_usb import identity
-from sdcard import Client, RemoteError
+from sdcard import Client, DISPLAY_CAPABILITY, RemoteError, TransferDisplay
 from sdcard_staged import Client as StagedClient, QUOTA
 
 
@@ -595,20 +595,25 @@ class Bench:
                 for path in targets:
                     if existing(client, path) is not None:
                         raise RuntimeError(f"UART staging requires a fresh target: {path}")
+                display = TransferDisplay(client, self.out / "sd-stage-display", download=False,
+                                          count=len(payloads), total=sum(map(len, payloads.values())))
             finally:
                 client.lock.close()
 
-            for number, (path, payload) in enumerate(payloads.items()):
-                label = f"stage-file-{number:02d}"
-                source = self.out / f"{label}.bin"
-                with source.open("xb") as stream:
-                    stream.write(payload)
-                result = self.staged_uart(label, "put", path, source=source, activate=True)
-                bench_process.record(self.out / f"{label}.receipt.json", {
-                    "target": path, "payload_carrier": result["payload_carrier"], "activated": True,
-                    "bytes": result["bytes"], "id": result["id"],
-                    "source_sha256": sha256(payload).hexdigest(), "result": result,
-                })
+            with display:
+                for number, (path, payload) in enumerate(payloads.items()):
+                    label = f"stage-file-{number:02d}"
+                    source = self.out / f"{label}.bin"
+                    with source.open("xb") as stream:
+                        stream.write(payload)
+                    display.start_file(path, len(payload))
+                    result = self.staged_uart(label, "put", path, source=source, activate=True)
+                    bench_process.record(self.out / f"{label}.receipt.json", {
+                        "target": path, "payload_carrier": result["payload_carrier"], "activated": True,
+                        "bytes": result["bytes"], "id": result["id"],
+                        "source_sha256": sha256(payload).hexdigest(), "result": result,
+                    })
+                    display.finish_file(result["bytes"])
 
     def stage_parallel(self, payloads, result_paths, existing):
         capabilities = self.get("/sd/fast")
@@ -931,16 +936,27 @@ class Bench:
             if listener_online:
                 raise RuntimeError("UART results need a fresh UART-only listener")
 
-            with self.uart_listener("collect", check_startup=False):
-                for number, path in enumerate(fixture_results(job), start=1):
-                    channel = f"sd-collect-{number:02d}" if named else "sd-collect"
-                    destination = output_dir / PurePosixPath(path).name if named else result_path
-                    result = self.staged_uart(channel, "get", path, destination=destination)
-                    bench_process.record(self.out / f"{channel}.receipt.json", {
-                        **result, "target": path,
-                    })
-                    if named and not result["bytes"]:
-                        raise RuntimeError(f"Fixture produced an empty report: {path}")
+            with self.uart_listener("collect", check_startup=False) as client:
+                paths = fixture_results(job)
+                sizes = {}
+                if client.state.get("features", 0) & DISPLAY_CAPABILITY:
+                    for path in paths:
+                        size, attributes = client.stat_entry(path)
+                        if attributes & 0x10:
+                            raise RuntimeError(f"Fixture result is a directory: {path}")
+                        sizes[path] = size
+                display = TransferDisplay(client, self.out / "sd-collect-display", download=True,
+                                          count=len(paths), total=sum(sizes.values()))
+                with display:
+                    for number, path in enumerate(paths, start=1):
+                        channel = f"sd-collect-{number:02d}" if named else "sd-collect"
+                        destination = output_dir / PurePosixPath(path).name if named else result_path
+                        display.start_file(path, sizes.get(path))
+                        result = self.staged_uart(channel, "get", path, destination=destination)
+                        bench_process.record(self.out / f"{channel}.receipt.json", {**result, "target": path})
+                        display.finish_file(result["bytes"])
+                        if named and not result["bytes"]:
+                            raise RuntimeError(f"Fixture produced an empty report: {path}")
                 if not named:
                     check_result()
         elif self.kit.get("schema", DEFAULT_SCHEMA) == 3:

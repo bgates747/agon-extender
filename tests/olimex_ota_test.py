@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import olimex_bench as bench
 import olimex_vdp_cache as cache
 import olimex_vdp_ota as ota
+import sdcard
 
 
 class UartOnly(TestCase):
@@ -68,6 +69,7 @@ class UartOnly(TestCase):
             return {"bytes": len(data), "id": 7, "payload_carrier": "uart"}
 
         with patch.object(bench, "Client") as client, patch.object(bench, "StagedClient") as worker:
+            client.return_value.state = {"boot": 1}
             direct = client.return_value
             direct.download.return_value = startup
             direct.stat_entry.return_value = (26127, 0)
@@ -93,6 +95,7 @@ class UartOnly(TestCase):
     def test_failed_uart_stage_keeps_evidence_and_never_tries_direct_upload(self):
         self.runner.start_listener = MagicMock()
         with patch.object(bench, "Client") as client, patch.object(bench, "StagedClient") as worker:
+            client.return_value.state = {"boot": 1}
             worker.return_value.begin.side_effect = TimeoutError("P4 worker pending")
             with self.assertRaisesRegex(TimeoutError, "P4 worker pending"):
                 self.runner.stage_uart({"/test/demo/app.bin": b"app", "/test/demo/next.bin": b"next"},
@@ -112,7 +115,8 @@ class UartOnly(TestCase):
         cache = {"path": "/extender/recovery/vdp/production.bin", "bytes": 10, "sha256": "a" * 64}
         previous = {"path": "/extender/recovery/vdp/previous.bin", "bytes": 9, "sha256": "b" * 64}
         both = {"restore": cache, "candidate": previous}
-        with patch.object(bench, "Client"):
+        with patch.object(bench, "Client") as client:
+            client.return_value.state = {"boot": 1}
             with self.assertRaisesRegex(RuntimeError, "Provision"):
                 self.runner.stage_uart({"/test/demo/app.bin": b"app"}, [],
                                        lambda client, path: None, firmware_cache=both)
@@ -123,6 +127,37 @@ class UartOnly(TestCase):
         self.assertEqual(self.runner.staged_uart.call_args.args[1:], ("put", "/test/demo/app.bin"))
         self.assertEqual(bench.bench_process.read(self.runner.out / "flash-restore-cache.json"), cache)
         self.assertEqual(bench.bench_process.read(self.runner.out / "flash-candidate-cache.json"), previous)
+
+    def test_batch_status_wraps_successful_p4_files_only(self):
+        self.runner.uart_listener = MagicMock()
+        uploads = {"/test/demo/a.bin": b"abc", "/test/demo/b.bin": b"de"}
+        actions = []
+
+        def staged(label, operation, path, **paths):
+            actions.append(("put", path))
+            return {"bytes": len(paths["source"].read_bytes()), "id": 1,
+                    "payload_carrier": "uart"}
+
+        def record_status(operation, payload):
+            self.assertEqual(operation, sdcard.DISPLAY_OP)
+            actions.append(("status", payload))
+
+        self.runner.staged_uart = staged
+        with patch.object(bench, "Client") as initial, patch.object(sdcard, "Client") as event:
+            initial.return_value.state = {"features": sdcard.DISPLAY_CAPABILITY, "boot": 101}
+            initial.return_value.url = self.runner.url
+            initial.return_value.rpc.side_effect = record_status
+            event.return_value.state = {"sequence": 0}
+            event.return_value.rpc.side_effect = record_status
+            self.runner.stage_uart(uploads, [], lambda client, path: None)
+            self.assertEqual(event.return_value.state["boot"], 101)
+            self.assertEqual(event.call_count, 4)
+            self.assertEqual(event.return_value.lock.close.call_count, 4)
+        expected = [("status", struct.pack("<BBHQ", 1, 0, 2, 5))]
+        for path, data in uploads.items():
+            expected.extend([("status", struct.pack("<BI", 2, len(data))+sdcard.path_payload(path)),
+                             ("put", path), ("status", struct.pack("<BI", 3, len(data)))])
+        self.assertEqual(actions, expected)
 
     def test_flash_tool_stat_does_not_fall_back_to_payload_read(self):
         self.runner.start_listener = MagicMock()

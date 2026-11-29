@@ -19,6 +19,8 @@ import urllib.request
 import zlib
 
 HEADER=struct.Struct('<2sBBIIBBH')
+DISPLAY_OP=0x30
+DISPLAY_CAPABILITY=0x200
 NAMES=('ok','bad request','unsupported','busy','stale session','sequence conflict',
        'filesystem error','integrity failure','recovery required')
 
@@ -123,7 +125,7 @@ class Client:
             data=self.rpc(1);boot,chunk,features=struct.unpack('<IHH',data)
             if chunk!=212 or features&15!=15:raise RemoteError('Missing required capabilities')
             if version==2 and features&0x50!=0x50:raise RemoteError('Missing checksum-free fast capability')
-            self.state['boot']=boot;self.save()
+            self.state.update(boot=boot, features=features);self.save()
     def download(self,path,*,max_bytes=None):
         result=bytearray();offset=0;total=None
         while total is None or offset<total:
@@ -266,6 +268,53 @@ class Client:
                   '; previous target retained as .p17bak',flush=True)
         else:print(f'Use activate {tid} or cancel {tid} with this state file',flush=True)
         return tid
+
+class TransferDisplay:
+    """Optional batch status over direct RPC, between P4-owned file jobs."""
+
+    def __init__(self, client, state_prefix, *, download, count, total):
+        self.enabled = bool(count and client.state.get('features', 0) & DISPLAY_CAPABILITY)
+        self.url = client.url
+        self.boot = client.state['boot']
+        self.state_prefix = state_prefix
+        self.event_number = 0
+        if self.enabled:
+            size = (1 << 64) - 1 if total is None else total
+            client.rpc(DISPLAY_OP, struct.pack('<BBHQ', 1, download, count, size))
+
+    def event(self, payload):
+        self.event_number += 1
+        state_path = self.state_prefix.with_name(
+            f'{self.state_prefix.name}-{self.event_number:03d}.json')
+        client = Client(self.url, state_path, timeout=5)
+        try:
+            # Each staged job changes the foreground RPC session. The display
+            # records are independent of that session, but never of its boot.
+            if not client.state['sequence']:
+                client.state['boot'] = self.boot
+            client.connect(require_fast=True)
+            client.rpc(DISPLAY_OP, payload)
+        finally:
+            client.lock.close()
+
+    def start_file(self, path, size):
+        if self.enabled:
+            self.event(struct.pack('<BI', 2, size) + path_payload(path))
+
+    def finish_file(self, size):
+        if self.enabled:
+            self.event(struct.pack('<BI', 3, size))
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, error_type, error, traceback):
+        if self.enabled and error is not None:
+            try:
+                self.event(bytes([4]))
+            except (OSError, RuntimeError) as status_error:
+                error.add_note(f'Could not update the Agon transfer display: {status_error}')
+
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)

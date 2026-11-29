@@ -9,6 +9,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 import zlib
 
@@ -595,7 +596,7 @@ class TestBench(unittest.TestCase):
             def listener(label, *, check_startup):
                 self.assertEqual(label, "collect")
                 self.assertFalse(check_startup)
-                yield
+                yield SimpleNamespace(state={"boot": 1}, url="http://test.invalid")
 
             def download(label, operation, path, *, destination):
                 self.assertEqual((label, operation, path),
