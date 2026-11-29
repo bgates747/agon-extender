@@ -1,7 +1,7 @@
 #include <stdio.h>
 
 int main(void) {
-    FILE *report = fopen("/test/olimex-authoring/result.txt", "wb");
+    FILE *report = fopen("result.txt", "wb");
     if (!report) {
         puts("OLIMTEST FAIL opening result");
         return 1;
