@@ -295,3 +295,27 @@ keyboard input and the passive mainboard UART, and records a fresh command
 response. It sends no request to the P4 file-service endpoints. It supplies
 MOS evidence only. Handback separately verifies idle transfer status,
 closed serial handles and any required firmware restoration before check-in.
+
+## Extender deployment inputs shared across tasks
+
+For compatible named schema-3 UART jobs, use the commissioned sibling checkout
+`../olimex-bench` at `75ee0bdd`. Follow its [reuse instructions](../../../../olimex-bench/docs/operations/olimex-bench/AUTHORING.md#reuse-fixture-inputs-across-runs)
+and run its `scripts/olimex_bench.py` from that checkout. All Extender worktrees
+use the main Extender checkout’s ignored `build/olimex/` directory. Assemble
+each job’s inputs under `deployments/<job>/` and copy the top-level object from
+`build/olimex/incremental-stage.json` into the job manifest. It binds the
+managed SD root `/test/agon-extender` to one receipt under `receipts/` for
+the designated card. Give each run fresh result paths outside the managed
+inputs.
+
+The purpose of incremental staging is to reduce payload bytes sent over
+mainboard UART1. For a repeat run, use the existing SD destination and its
+matching project-local receipt when that destination already holds the needed
+inputs. A different task silo or host build directory does not invalidate
+reuse. If only the executable changed, preflight should show the executable
+as an upload and the unchanged assets as reuses. Sharing project setup
+does not require merging SD roots or moving staged assets.
+
+During the first authorized card operation, initialize the marker and
+receipt with the commissioned `scripts/olimex_sd_stage.py` as described in the
+reuse instructions. Review the incremental plan during offline preflight.
