@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "scope": "Olimex foreground SD listener",
+  "build_id": "sdserve-v0.4.0-b2026-11-29-21-27-08Z",
+  "source_commit": "dbae94e700379ee3fa6b85d4917ecf2ef5cd0fc2",
+  "sd_path": "/emos/sdserve.bin",
+  "bytes": 26996,
+  "sha256": "f80f4b83e477c1b6d7fc0aaed44676822bdf0c3ef19549f3a117fbf26214fe88",
+  "accepted_on": "2026-11-29",
+  "acceptance": "UART batch upload/download, installed byte comparison, MOS handback and Smith visual approval",
+  "receipt_sha256": "b3ab1bee39a5f8ebf9064e9dad5176555c08ed2e83439865977d6307de0fb196",
+  "archive_directory": "../../dist/production/olimex-sdserve-v0.4.0-b2026-11-29-21-27-08Z",
+  "archive": {
+    "file": "listener.tar.gz",
+    "sha256": "3d1cfcf1ef7cd19105cee9134d11936332c835d5775a1f12609868d968b54265",
+    "bytes": 58667
+  },
+  "files": {
+    "sdserve.bin": "f80f4b83e477c1b6d7fc0aaed44676822bdf0c3ef19549f3a117fbf26214fe88",
+    "build-manifest.yaml": "1878bc4867edc690d09e52e96d067f142a6a5c3e5027feea441fcc24d755caa5",
+    "sdserve.map": "1113d150a5f5cde52e1f776d8a8648d981ced3d98bdd85aa61d9e6fa14edc9e6",
+    "rollback/sdserve.bin": "98492acc7dcd29e484ef76c69026e8801375738c33c617ba61a94d8481151f08"
+  }
+}

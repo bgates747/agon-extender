@@ -108,12 +108,13 @@
     }
   },
   "listener": {
-    "source_commit": "b949b7505f121b58623a94b31bb9b53a75b7819f",
-    "build_id": "sdserve-v0.4.0-b2026-11-18-02-44-55Z",
+    "source_commit": "dbae94e700379ee3fa6b85d4917ecf2ef5cd0fc2",
+    "build_id": "sdserve-v0.4.0-b2026-11-29-21-27-08Z",
     "sd_path": "/emos/sdserve.bin",
-    "file": "sd/emos/sdserve.bin",
-    "bytes": 26127,
-    "sha256": "98492acc7dcd29e484ef76c69026e8801375738c33c617ba61a94d8481151f08",
-    "retained_assets": "../dist/production/olimex-parlio-v0.3.0/runtime/sd/emos"
+    "file": "sdserve.bin",
+    "bytes": 26996,
+    "sha256": "f80f4b83e477c1b6d7fc0aaed44676822bdf0c3ef19549f3a117fbf26214fe88",
+    "retained_assets": "../dist/production/olimex-sdserve-v0.4.0-b2026-11-29-21-27-08Z",
+    "companion": "../production/companions/olimex-sdserve-v0.4.0-b2026-11-29-21-27-08Z.json"
   }
 }

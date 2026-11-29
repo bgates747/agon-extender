@@ -11,7 +11,7 @@ files to write, their sizes, target offsets and SHA-256 values.
 | --- | --- |
 | Extender VDP on P4 | `port-008-upload-r05-b2026-11-18-03-43-16Z` |
 | EMOS on eZ80 | `agon-emos-eirene-r06-b2026-11-18-02-44-46Z` |
-| Foreground SD listener | `sdserve-v0.4.0-b2026-11-18-02-44-55Z`, installed as `/emos/sdserve.bin` |
+| Foreground SD listener | [`sdserve-v0.4.0-b2026-11-29-21-27-08Z`](companions/olimex-sdserve-v0.4.0-b2026-11-29-21-27-08Z.json), installed as `/emos/sdserve.bin` |
 | Mainboard VDP | [VDPlet v0.1.4-alpha companion](companions/olimex-mainboard-vdplet-v0.1.4-alpha.yaml), with a verified app0 installation and v0.1.3-alpha rollback |
 | Pi5 tools | The runtime archive preserves the release tools. The bench packet pins the current curated runner revision. |
 
@@ -28,7 +28,7 @@ the runtime's `rollback/` directory.
 
 The original v0.3.0 bundle records the P4 app0, EMOS ROM, SD listener and
 v0.1.2-alpha mainboard app used in that qualification. The current selection
-binds v0.1.4-alpha separately as the mainboard companion. The 545-case
+binds v0.1.4-alpha as the mainboard companion and the visually accepted REMOTE-010 build as the listener companion. The 545-case
 Olimex smoke used Agon Flash v1.9 and P4-staged UART, followed by
 independent selected-app readback and a joined handback. The
 [physical qualification](../docs/tasks/PORT-008/PRODUCTION-SD-PARALLEL-R03-RESULT.md)

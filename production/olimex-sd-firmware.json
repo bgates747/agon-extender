@@ -21,10 +21,12 @@
   },
   "tools": {
     "/emos/sdserve.bin": {
-      "bytes": 26127,
-      "sha256": "98492acc7dcd29e484ef76c69026e8801375738c33c617ba61a94d8481151f08",
-      "evidence_run": "VDPL-054 baseline stage/preserve-stage-02",
-      "receipt_sha256": "738c736fed980828d51f4b82ac593a53b87ac82c6451018f6f8be46bc47ebf92"
+      "bytes": 26996,
+      "sha256": "f80f4b83e477c1b6d7fc0aaed44676822bdf0c3ef19549f3a117fbf26214fe88",
+      "method": "uart-readback-byte-compare",
+      "verified_on": "2026-11-29",
+      "evidence_run": "REMOTE-010 anchor-r01",
+      "receipt_sha256": "b3ab1bee39a5f8ebf9064e9dad5176555c08ed2e83439865977d6307de0fb196"
     },
     "/mos/flash.bin": {
       "bytes": 15624,

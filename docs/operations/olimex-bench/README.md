@@ -160,7 +160,7 @@ packet pins each changed processor’s restore image.
 | Extender ESP32-P4, Extender VDP | [p4/app0-write.bin](../../../dist/production/olimex-parlio-v0.3.0/runtime/p4/app0-write.bin) | 1,769,472 | `10d4b60a67888c2363e79ad29adbfd68d58a8638fd9013af413973655cb33ae4` | Extender's padded app0 write image at `0x20000`. Use it for a job with the matching `0x1B0000` write extent. |
 | Olimex eZ80, EMOS | [emos/ROM.bin](../../../dist/production/olimex-parlio-v0.3.0/runtime/emos/ROM.bin) | 131,072 | `9b90b5d94ec6888d85ef1fa1acf23a82b2e0eb1f179b75f549863fbd72343673` | Extender's complete MOS ROM for the `restore-emos` phase. |
 | Mainboard ESP32, VDPlet | [vdp-vdplet-0.1.4-alpha.bin](../../../dist/bench-standards/vdplet-v0.1.4-alpha-async-r1/vdp-vdplet-0.1.4-alpha.bin) | 1,117,392 | `1698d5ce5ddb441279feb07198753ce99b242552c0d1245c71a00f67336422b2` | Raw VDPlet app for FLASH v1.9. Bind the actual production OTA slot at checkout. |
-| Mainboard SD listener | [sd/emos/sdserve.bin](../../../dist/production/olimex-parlio-v0.3.0/runtime/sd/emos/sdserve.bin) | 26,127 | `98492acc7dcd29e484ef76c69026e8801375738c33c617ba61a94d8481151f08` | Extender's file for `/emos/sdserve.bin` on the SD card. |
+| Mainboard SD listener | [sdserve.bin](../../../dist/production/olimex-sdserve-v0.4.0-b2026-11-29-21-27-08Z/sdserve.bin) | 26,996 | `f80f4b83e477c1b6d7fc0aaed44676822bdf0c3ef19549f3a117fbf26214fe88` | Extender's file for `/emos/sdserve.bin` on the SD card. |
 
 For a P4 job, bind the raw [p4/agon_extender.bin](../../../dist/production/olimex-parlio-v0.3.0/runtime/p4/agon_extender.bin)
 as `restore_app`. Use [p4/partition-table.bin](../../../dist/production/olimex-parlio-v0.3.0/runtime/p4/partition-table.bin)
@@ -219,7 +219,7 @@ Omit `transfer` or set it to `"uart"`. The Pi starts
 `EMOS sdserve --fast /` for staging and collection. The Pi exchanges whole
 files with P4 over HTTP. P4 transfers their payloads to and from EMOS over
 UART, and EMOS accesses the mainboard SD card. The runner records the
-carrier on each completed file transfer and exits the listener after each
+carrier on each completed file transfer. The Agon listener displays batch and current-file progress below its banner. The runner exits the listener after each
 successful phase. Use a fresh SD path for each payload and result.
 
 For ordinary fixture file transfers, use the existing UART protocol with

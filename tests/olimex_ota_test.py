@@ -54,9 +54,8 @@ class UartOnly(TestCase):
         report = "/test/demo/result.bin"
         startup = b"startup"
         self.runner.kit["preserve"]["/autoexec.txt"] = sha256(startup).hexdigest()
-        self.runner.kit["preserve"][bench.SD_LISTENER] = bench.commissioned_sd_tool(
-            bench.SD_LISTENER, "98492acc7dcd29e484ef76c69026e8801375738c33c617ba61a94d8481151f08"
-        )["sha256"]
+        listener = bench.bench_process.read(bench.ROOT / "docs/olimex-firmware-standard.json")["listener"]
+        self.runner.kit["preserve"][bench.SD_LISTENER] = listener["sha256"]
 
         def transfer(operation, remote, *, require_uart, **paths):
             self.assertTrue(require_uart)
@@ -72,7 +71,7 @@ class UartOnly(TestCase):
             client.return_value.state = {"boot": 1}
             direct = client.return_value
             direct.download.return_value = startup
-            direct.stat_entry.return_value = (26127, 0)
+            direct.stat_entry.return_value = (listener["bytes"], 0)
             worker.return_value.begin.side_effect = transfer
             self.runner.stage_uart({staged_path: b"app"}, [report], lambda client, path: None)
             self.runner.collect_results({"results": [report]}, self.runner.out, True)

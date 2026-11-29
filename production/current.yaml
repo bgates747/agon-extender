@@ -11,3 +11,5 @@ scope: Commissioned Olimex P4-PC, checksum-free PARLIO SD staging and result col
 prior_complete_installation: bundles/extender-installation-r02/bundle.yaml
 mainboard_companion: companions/olimex-mainboard-vdplet-v0.1.4-alpha.yaml
 mainboard_companion_sha256: d8b99fecc57dcb92062eab399160b64ed8a1da27d9873322781cae2cde679cbf
+listener_companion: companions/olimex-sdserve-v0.4.0-b2026-11-29-21-27-08Z.json
+listener_companion_sha256: c401c40365a3199566d7106943107d5eadc8c7b6266462b82ac7c3813ae38c7a
