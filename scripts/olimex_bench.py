@@ -2,7 +2,7 @@
 """Explicit Olimex operator phases. Run preflight offline and obtain custody first."""
 
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import fcntl
 from hashlib import sha256
 import json
@@ -18,6 +18,7 @@ from urllib.request import urlopen
 
 import bench_process
 import olimex_p4_app
+import olimex_sd_stage as incremental
 import olimex_vdp_ota
 import olimex_firmware_status as firmware_status
 from olimex_cli import Observer, completion_markers
@@ -301,7 +302,17 @@ def preflight(kit):
                     raise ValueError("Application image and padded write extent differ")
         if component != "emos":
             pinned(spec["partition_table"])
+    if "incremental_stage" in kit:
+        if not named or not uart_transfer(kit):
+            raise ValueError("Incremental staging requires named schema-3 UART fixtures")
+        incremental_inventory(kit)
     return phases(kit)
+
+
+def incremental_inventory(kit):
+    inventory = incremental.Inventory(kit["incremental_stage"])
+    inputs = {path: pin for job in kit["fixtures"] for path, pin in fixture_inputs(job).items()}
+    return inventory, incremental.pins_for(inputs, inventory.root)
 
 
 def offboard_proof(kit, job_sha, option):
@@ -578,42 +589,118 @@ class Bench:
 
         self.listener("stage", LISTENER, transfer)
 
-    def stage_uart(self, payloads, result_paths, existing, *, firmware_cache=None):
-        with self.uart_listener("stage"):
-            targets = [*payloads, *result_paths]
-            client = Client(self.url, self.out / "sd-stage-metadata.json", timeout=12)
-            try:
-                client.connect(require_fast=True)
-                for selection, cached in (firmware_cache or {}).items():
-                    path = cached["path"]
-                    entry = existing(client, path)
-                    if entry is None or entry[0] != cached["bytes"] or entry[1] & 0x10:
-                        raise RuntimeError(f"Provision the expected FLASH recovery image before staging: {path}")
-                    bench_process.record(self.out / f"flash-{selection}-cache.json", cached)
-                for directory in sorted({str(PurePosixPath(path).parent) for path in targets}):
-                    client.make_directory(directory, parents=True)
-                for path in targets:
-                    if existing(client, path) is not None:
-                        raise RuntimeError(f"UART staging requires a fresh target: {path}")
-                display = TransferDisplay(client, self.out / "sd-stage-display", download=False,
-                                          count=len(payloads), total=sum(map(len, payloads.values())))
-            finally:
-                client.lock.close()
+    @contextmanager
+    def stage_metadata(self, label, *, boot=None):
+        client = Client(self.url, self.out / f"{label}.json", timeout=12)
+        try:
+            if boot is not None and not client.state["sequence"]:
+                client.state["boot"] = boot
+            client.connect(require_fast=True)
+            yield client
+        finally:
+            client.lock.close()
 
-            with display:
-                for number, (path, payload) in enumerate(payloads.items()):
-                    label = f"stage-file-{number:02d}"
-                    source = self.out / f"{label}.bin"
-                    with source.open("xb") as stream:
-                        stream.write(payload)
-                    display.start_file(path, len(payload))
-                    result = self.staged_uart(label, "put", path, source=source, activate=True)
-                    bench_process.record(self.out / f"{label}.receipt.json", {
-                        "target": path, "payload_carrier": result["payload_carrier"], "activated": True,
-                        "bytes": result["bytes"], "id": result["id"],
-                        "source_sha256": sha256(payload).hexdigest(), "result": result,
-                    })
-                    display.finish_file(result["bytes"])
+    def stage_uart(self, payloads, result_paths, existing, *, firmware_cache=None):
+        managed = "incremental_stage" in self.kit
+        if managed:
+            self.own()
+            inventory, desired = incremental_inventory(self.kit)
+        else:
+            inventory, desired = None, {}
+        with inventory.lock() if inventory else nullcontext():
+            with self.uart_listener("stage"):
+                self.stage_uart_files(payloads, result_paths, existing, firmware_cache, inventory, desired)
+
+    def stage_uart_files(self, payloads, result_paths, existing, firmware_cache, inventory, desired):
+        targets = [*payloads, *result_paths]
+        with self.stage_metadata("sd-stage-metadata") as client:
+            for selection, cached in (firmware_cache or {}).items():
+                path = cached["path"]
+                entry = existing(client, path)
+                if entry is None or entry[0] != cached["bytes"] or entry[1] & 0x10:
+                    raise RuntimeError(f"Provision the expected FLASH recovery image before staging: {path}")
+                bench_process.record(self.out / f"flash-{selection}-cache.json", cached)
+
+            uploads = dict(payloads)
+            managed_uploads = {}
+            deletes = []
+            if inventory:
+                state = inventory.load()
+                boot = client.state["boot"]
+                stat = lambda path: existing(client, path)
+                incremental.verify_marker(inventory, client.download(inventory.marker, max_bytes=33))
+                reserved = [*result_paths, *(path for path in payloads if path not in desired),
+                            *(item["path"] for item in (firmware_cache or {}).values())]
+                incremental.check_reserved(state, desired, reserved)
+                if state["pending"]:
+                    incremental.finish(inventory, state, client, stat)
+                plan = incremental.plan_for(state, desired, getattr(
+                    self, "job_sha256", None) or incremental.digest(self.kit))
+                bench_process.record(self.out / "incremental-plan.json", plan)
+                plan_sha = incremental.digest(plan)
+                incremental.check_plan(stat, plan)
+                uploads = {path: payload for path, payload in payloads.items() if path not in desired}
+                for op in plan["operations"]:
+                    if op["action"] == "upload":
+                        managed_uploads[op["path"]] = op
+                        uploads[op["path"]] = payloads[op["path"]]
+                    elif op["action"] == "delete":
+                        deletes.append(op)
+
+            for path in (*[p for p in payloads if p not in desired], *result_paths):
+                if existing(client, path) is not None:
+                    raise RuntimeError(f"UART staging requires a fresh target: {path}")
+            for directory in sorted({str(PurePosixPath(path).parent) for path in targets}):
+                client.make_directory(directory, parents=True)
+
+            if inventory:
+                for i, op in enumerate(plan["operations"]):
+                    if op["action"] != "rename":
+                        continue
+                    self.stage_sd_mutation(inventory, state, op, plan_sha, client, stat, f"rename-{i}")
+
+            display = TransferDisplay(client, self.out / "sd-stage-display", download=False,
+                                      count=len(uploads), total=sum(map(len, uploads.values())))
+
+        with display:
+            for number, (path, payload) in enumerate(uploads.items()):
+                label = f"stage-file-{number:02d}"
+                source = self.out / f"{label}.bin"
+                with source.open("xb") as stream:
+                    stream.write(payload)
+                display.start_file(path, len(payload))
+                op = managed_uploads.get(path)
+                if op:
+                    incremental.begin(inventory, state, op, self.out / f"{label}.receipt.json", plan_sha)
+                result = self.staged_uart(label, "put", path, source=source, activate=True)
+                if result["bytes"] != len(payload) or result["payload_carrier"] != "uart":
+                    raise RuntimeError(f"Staged receipt differs from the planned UART upload: {path}")
+                bench_process.record(self.out / f"{label}.receipt.json", {
+                    "target": path, "payload_carrier": result["payload_carrier"], "activated": True,
+                    "bytes": result["bytes"], "id": result["id"],
+                    "source_sha256": sha256(payload).hexdigest(), "result": result,
+                    **({"incremental": state["pending"]} if op else {}),
+                })
+                display.finish_file(result["bytes"])
+                if op:
+                    with self.stage_metadata(f"{label}-verify", boot=boot) as client:
+                        incremental.finish(inventory, state, client, lambda path: existing(client, path))
+
+        if deletes:
+            with self.stage_metadata("sd-stage-retire", boot=boot) as client:
+                for i, op in enumerate(deletes):
+                    self.stage_sd_mutation(inventory, state, op, plan_sha, client,
+                                           lambda path: existing(client, path), f"delete-{i}")
+
+    def stage_sd_mutation(self, inventory, state, op, plan_sha, client, stat, label):
+        incremental.check_plan(stat, {"operations": [op]})
+        incremental.begin(inventory, state, op, self.out / f"{label}.applied.json", plan_sha)
+        if op["action"] == "rename":
+            client.move(op["source"], op["path"])
+        else:
+            client.remove(op["path"])
+        incremental.acknowledge(state)
+        incremental.finish(inventory, state, client, stat)
 
     def stage_parallel(self, payloads, result_paths, existing):
         capabilities = self.get("/sd/fast")
@@ -839,6 +926,11 @@ class Bench:
         self.update_inventory(inventory)
 
     def invoke(self, phase="run", *, defer_results=False):
+        if "incremental_stage" in self.kit:
+            inventory, desired = incremental_inventory(self.kit)
+            state = inventory.load()
+            if state["pending"] or state["files"] != desired:
+                raise RuntimeError("Managed inputs changed after staging. Use a fresh stage before invocation.")
         preload = phase == "preload"
         enter_cwd = phase == "enter-cwd"
         human_phase = {"preload": "preload", "enter-cwd": "stage-only"}.get(phase)
@@ -1219,6 +1311,8 @@ def main():
     if phase != "verify-mos":
         require_commissioned_policy(kit)
         order = preflight(kit)
+    if args.offboard_stage and "incremental_stage" in kit:
+        parser.error("Import offboard changes to the project receipt before running incremental staging")
     offboard = offboard_proof(kit, args.sha256, args.offboard_stage) if args.offboard_stage else None
     if args.replace_unverified_mainboard:
         spec = olimex_vdp_ota.spec_for(kit)
@@ -1240,6 +1334,10 @@ def main():
     if config is not None and phase != "verify-mos":
         runtime_preflight(kit, config)
     if args.phase == "preflight":
+        if "incremental_stage" in kit:
+            inventory, desired = incremental_inventory(kit)
+            print(json.dumps(incremental.plan_for(inventory.load(), desired, args.sha256), indent=2),
+                  file=sys.stderr)
         print("\n".join(order))
         return 0
     if not args.config or not args.out:
@@ -1274,6 +1372,7 @@ def main():
         binding = {"sha256": sha256(json.dumps(binding, sort_keys=True).encode()).hexdigest()}
         bench_process.record(folder / "operation-binding.json", binding)
         bench = Bench(config, kit, folder)
+        bench.job_sha256 = args.sha256
         bench.offboard = offboard
         if failed:
             bench.perform(phase, recovery=(args, failed, supervisor["owner"], binding))

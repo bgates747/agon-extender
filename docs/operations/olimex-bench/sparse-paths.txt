@@ -15,6 +15,7 @@
 /scripts/keyboard.py
 /scripts/olimex_bench.py
 /scripts/olimex_operator_ready.py
+/scripts/olimex_sd_stage.py
 /scripts/olimex_cli.py
 /scripts/olimex_flash.py
 /scripts/olimex_firmware_status.py

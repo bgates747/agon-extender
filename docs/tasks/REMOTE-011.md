@@ -88,20 +88,20 @@ revision with identical fixture pins should send zero fixture payload bytes.
 
 ## Implementation and qualification
 
-- [ ] **REMOTE-011-001 — Receipt schema and planner.** Define the
+- [x] **REMOTE-011-001 — Receipt schema and planner.** Define the
    project-local schema and add a host-only planner that prints
    uploads, reuses, renames and deletions, including estimated payload bytes.
-- [ ] **REMOTE-011-002 — Standard runner integration.** Connect the plan
+- [x] **REMOTE-011-002 — Standard runner integration.** Connect the plan
    to the standard runner's prepare and stage phases. Keep
    existing transfer receipts and report freshness checks. Count only queued
    upload payload in the on-screen transfer batch total.
-- [ ] **REMOTE-011-003 — Receipt recovery and offboard changes.** Implement
+- [x] **REMOTE-011-003 — Receipt recovery and offboard changes.** Implement
    the pending-operation journal, interrupted-run reconciliation, and
    offboard verification receipt import and invalidation.
-- [ ] **REMOTE-011-004 — Cross-silo authoring guidance.** Document shared
+- [x] **REMOTE-011-004 — Cross-silo authoring guidance.** Document shared
    project-local receipt placement, stable SD asset paths, and the
    Git-ignored deployment build directory.
-- [ ] **REMOTE-011-005 — Offline checks.** Test unchanged assets with a new executable, a VDPlet-only change,
+- [x] **REMOTE-011-005 — Offline checks.** Test unchanged assets with a new executable, a VDPlet-only change,
    add/change/remove, an unambiguous rename with zero upload, a rename
    collision, unexpected files, a stale receipt, and a stop between
    activation and receipt publication. Also test offboard receipt import
@@ -122,3 +122,24 @@ revision with identical fixture pins should send zero fixture payload bytes.
 | REMOTE-011-D01 | Accepted | Use an explicit opt-in managed SD directory for each project. |
 | REMOTE-011-D02 | Accepted | Keep one shared project-local receipt across task silos for each managed destination and card baseline. |
 | REMOTE-011-D03 | Accepted | Use the existing preflight as the host-only preview. |
+
+
+## Offline delivery
+
+The optional `incremental_stage` field binds a project-local receipt and
+stable SD root to a 33-byte card marker provisioned offboard. A PC can
+initialize, import, and invalidate receipts with `scripts/olimex_sd_stage.py`.
+The standard runner previews a plan in preflight and saves the exact
+reconciliation plan at stage. Complete operations retain their ordinary
+receipts, and an interrupted unproved write requires offboard reconciliation.
+The runner keeps existing strict fresh-destination staging for jobs without
+the option. See [the operator authoring guide](../operations/olimex-bench/AUTHORING.md#reuse-fixture-inputs-across-runs).
+
+All 104 Olimex host checks passed. A simulated card run performed one rename,
+one upload and one managed deletion, preserved an unmanaged save, then
+reused all unchanged files. Two preflight runs from separate simulated task
+silos produced plans with zero payload bytes. Host evidence is under
+`agents/remote011/offline-r01/`.
+
+**Paused before bench qualification.** The shared checkout and live bench
+were outside this tranche.

@@ -348,6 +348,61 @@ and the strict new production restore receipt. This path never starts a P4
 file listener or falls back to a P4 upload or download.
 
 
+## Reuse fixture inputs across runs
+
+Opt in on a named schema-3 UART job by adding an `incremental_stage`
+object at the top level:
+
+```json
+{
+  "root": "/test/my-project",
+  "card_id": "c39c22f267a6416b8223a12fc8c43f57",
+  "receipt": "/absolute/project/build/olimex/staging-receipt.json"
+}
+```
+
+Choose a project-owned SD directory and generate your own 32-digit hexadecimal
+card ID. Keep the receipt in the project's ignored build tree, at a stable
+path shared by all task silos. Assemble each deployment's generated binaries
+and copied assets in one ignored build directory. The host source paths
+may vary across deployments. The runner compares SD paths, sizes and SHA-256
+values. Give reports fresh paths and leave them out of the managed input set.
+For a stable working directory, move or collect any earlier reports before
+staging the next run.
+
+From the operator checkout, initialize an empty receipt while the intended
+SD card is mounted on the PC. Create the receipt's parent directory first.
+The command writes a small identity file under the project directory:
+
+```sh
+.venv/bin/python scripts/olimex_sd_stage.py init --job JOB.json --mount MOUNT
+```
+
+With that receipt, ordinary `preflight` previews a JSON plan on stderr and
+prints the usual phase list on stdout. The worker confirms the card identity
+and path metadata, then records its exact plan as `incremental-plan.json`
+in stage evidence. For occupied destinations, review the on-card conflict.
+Only a previously receipted regular file can be replaced or removed.
+Existing files can enter the receipt by explicitly importing them. Do not
+remove an old report by adding it to the input inventory.
+
+If the card is edited offboard, import the affected paths on the PC:
+
+```sh
+.venv/bin/python scripts/olimex_sd_stage.py import --job JOB.json --mount MOUNT SD_PATH ...
+```
+
+The PC hashes the listed files in place and removes receipts for listed paths
+that are absent. If an operation is pending and its outcome is uncertain,
+resolve any retained transfer journals under the normal bench disposition
+before importing all of its affected paths. Without an available card, use
+`invalidate --job JOB.json SD_PATH ...` to drop stale reuse claims. An
+existing unreceipted destination must be imported or cleared by its owner
+before a runner can write there. Relevant files include assets with same-size
+changes. Routine stage checks use size and type metadata along with existing
+receipts and the 33-byte card marker. They do not rehash files on the board or
+read back the payloads.
+
 ## Run and observe without a file-service dependency
 
 Use the same job and evidence root with `--defer-results run-ID` to execute
