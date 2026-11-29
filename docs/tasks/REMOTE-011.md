@@ -109,7 +109,7 @@ revision with identical fixture pins should send zero fixture payload bytes.
    Include two manifests from different task silos with different host
    directories and identical destination pins. The second plan must
    schedule zero fixture payload bytes.
-- [ ] **REMOTE-011-006 — Olimex qualification.** After offline review and
+- [x] **REMOTE-011-006 — Olimex qualification.** After offline review and
    bench authorization, qualify a short multi-file
    fixture on Olimex. Measure the first and repeat runs in bytes sent and
    elapsed staging time. Include a rename and deletion, and verify fresh
@@ -141,5 +141,23 @@ reused all unchanged files. Two preflight runs from separate simulated task
 silos produced plans with zero payload bytes. Host evidence is under
 `agents/remote011/offline-r01/`.
 
-**Paused before bench qualification.** The shared checkout and live bench
-were outside this tranche.
+## Olimex qualification
+
+| Staging pass | Payload | Elapsed | Result |
+| --- | ---: | ---: | --- |
+| First deployment | 2,712 B | 20.30 s | Four fixture inputs uploaded |
+| Repeat from a different task silo | 0 B | 3.72 s | Four inputs reused |
+| Changed deployment | 14 B | 15.90 s | One upload, one rename, one managed deletion, one reuse |
+
+The first fixture printed PASS but used a hard-coded report path. The
+continuation fixed the maintained fixture source and used a pinned
+in-place string replacement in the existing binary to qualify the exact
+relative-path behavior. It reused both assets, uploaded only the 2,674-byte
+corrected fixture, and collected the exact 20-byte result. Fresh MOS,
+idle transfers and closed serial handles passed handback. Evidence is under
+`agents/remote011/olimex-r01/`, including the original failed report
+lookup and the corrected fixture's derivation and continuation receipts.
+
+The runner and authoring guide are commissioned for project-local staging.
+The rollout directs each project to use one project-local receipt across
+its task silos and refresh queued packets before execution.
