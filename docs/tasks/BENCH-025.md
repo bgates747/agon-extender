@@ -403,6 +403,17 @@ schedule zero payload bytes. Stop for review before implementation.
   published. The runner recognized the reproduced entries. The offline
   runner suite passed 203 tests. The production catalog was untouched.
 
+- **[BENCH-025-016 — Qualify the complete runner workflow](BENCH-025/TEST-PROTOCOL.md).**
+  The review protocol covers firmware publishing, SD payload selection,
+  cross-reservation reuse, recovery, and report lifecycle. It uses isolated
+  host fault injection and separately scoped Olimex cases. The shared
+  checkout was refreshed to `227ce22e` after the Nurples check-in.
+  Operator readiness passed. The exact production pilot and an explicit
+  matching-firmware packet passed offline preflight. The runner recognized
+  all three retained receipts published from the shared checkout into an
+  isolated catalog. The exact revision passed all 203 offline suite tests.
+  The proposed qualification matrix awaits review.
+
 ## Implementation freeze
 
 Smith approved items 007–012 for implementation and offline testing. The
