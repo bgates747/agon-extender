@@ -60,6 +60,13 @@ def cached_app(spec, selection):
                  if (pin["bytes"], pin["sha256"]) == (app["bytes"], app["sha256"])), None)
 
 
+def production_path(app):
+    catalog = read(Path(__file__).resolve().parents[1] / "docs/olimex-firmware-standard.json")["vdp"]
+    if (app["sha256"], app["bytes"]) != (catalog["sha256"], catalog["bytes"]):
+        raise RuntimeError("Recovery requires the current production mainboard image")
+    return "/extender/recovery/vdp/" + catalog["asset"]
+
+
 def cached_restore(spec):
     return cached_app(spec, "restore")
 
@@ -87,12 +94,15 @@ def require_cache_receipt(path, app):
         raise RuntimeError(f"Publish the initial SD firmware verification receipt before use: {path}")
 
 
-def validate(spec, pinned):
+def validate(spec, pinned, *, production_return=False):
     fields = {"method", "candidate_app", "restore_app", "partition_table",
               "candidate_slot", "restore_slot"}
-    if set(spec) != fields or any(type(spec[name]) is not int for name in ("candidate_slot", "restore_slot")):
+    for field in ("candidate_slot", "restore_slot"):
+        spec.setdefault(field, None)
+    if set(spec) != fields:
         raise ValueError("Agon Flash requires raw apps, a partition-table pin and explicit integer OTA slots")
-    if {spec["candidate_slot"], spec["restore_slot"]} != set(SLOTS):
+    slots = (spec["candidate_slot"], spec["restore_slot"])
+    if slots != (None, None) and (any(type(slot) is not int for slot in slots) or set(slots) != set(SLOTS)):
         raise ValueError("Agon Flash requires distinct candidate and restore OTA slots")
     table = pinned(spec["partition_table"])
     if len(table) != 0xC00:
@@ -110,7 +120,7 @@ def validate(spec, pinned):
     selectors = [entry for entry in entries if entry[:2] == (1, 0)]
     if sorted(apps) != expected or selectors != [(1, 0, SELECTOR, 0x2000, 0)]:
         raise ValueError("Partition table differs from the commissioned two-slot OTA layout")
-    for selection in ("candidate", "restore"):
+    for selection in (("restore",) if production_return else ("candidate", "restore")):
         image = pinned(spec[f"{selection}_app"])
         if not 0 < len(image) <= CAPACITY or image[0] != 0xE9:
             raise ValueError(f"Agon Flash {selection} app does not fit its OTA slot")
@@ -309,10 +319,34 @@ def app_digest(target, slot, table, image):
     """Verify the selected raw extent with a 16-byte ESP32 flash digest reply."""
     if (slot is not None and slot not in SLOTS) or not 0 < len(image) <= CAPACITY:
         raise ValueError("Invalid mainboard slot or application extent")
+    from esptool.util import FatalError
+
     before = target.keyboard()["boot"]
-    rom = mainboard_rom()(target.c["ports"][0], 115200)
+    for attempt in range(1, 4):
+        rom = mainboard_rom()(target.c["ports"][0], 115200)
+        receipt = target.out / f"usb-sync-{attempt:02d}.json"
+        try:
+            rom.connect("default-reset", 1)
+        except Exception as error:
+            if rom._port.is_open:
+                rom._port.close()
+            message = str(error)
+            retryable = isinstance(error, TimeoutError) or (
+                isinstance(error, FatalError) and any(reason in message.lower() for reason in
+                ("no sync reply", "no serial data received", "timed out waiting for packet header")))
+            record(receipt, {"attempt": attempt, "connected": False, "error": message,
+                             "retryable": retryable})
+            if not retryable:
+                raise
+            if attempt == 3:
+                raise RuntimeError(f"USB ROM sync failed after three attempts: {message}") from error
+            target.own()
+            pulse(target.reset_config)
+            before = wait_boot(target.url, before, 60)["boot"]
+        else:
+            break
     try:
-        rom.connect("default-reset", 1)
+        record(receipt, {"attempt": attempt, "connected": True})
         mac = ":".join(f"{byte:02x}" for byte in rom.read_mac())
         if mac != target.config["mainboard_mac"].lower():
             raise RuntimeError("Classic ESP32 MAC differs from the commissioned board")
@@ -370,7 +404,7 @@ def replace(target, spec, selection, image, table, begin):
                                            "offboard_verification_sha256": target.offboard["verification_sha256"]})
     else:
         check_updater(target)
-    cached = cached_app(spec, selection) if not target.offboard else None
+    cached = cached_app(spec, selection) if not target.offboard or getattr(target, "production_return", False) is True else None
     mode = getattr(target, "firmware_proof", None)
     selection_slot = spec[f"{selection}_slot"]
     if mode and selection in mode.get("vdp_status", []):
@@ -394,6 +428,10 @@ def replace(target, spec, selection, image, table, begin):
         target.validate_ports()
         target.idle()
         return proof, target.keyboard()["boot"]
+    return compact_verify(target, selection_slot, table, image)
+
+
+def compact_verify(target, selection_slot, table, image):
     before, proof = app_digest(target, selection_slot, table, image)
     target.validate_ports()
     target.idle()

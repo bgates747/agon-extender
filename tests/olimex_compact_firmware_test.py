@@ -35,7 +35,7 @@ class P4Proof(unittest.TestCase):
                     with self.assertRaisesRegex(RuntimeError, "exact application extent"):
                         verify_write_log(log, 0x20000, 4096)
 
-    def test_retry_checks_entry_without_payload_readback(self):
+    def test_write_checks_layout_and_new_digest_only(self):
         image = b"X" * 4096
         spec = {"offset": "0x20000", "partition_bytes": 0x700000, "write_bytes": len(image)}
         table = b"table"
@@ -62,15 +62,14 @@ class P4Proof(unittest.TestCase):
             with (patch("olimex_p4_app.stock", stock), patch("olimex_p4_app.hold_agon", nullcontext),
                   patch("olimex_p4_app.reset_until_pads_release") as restart,
                   patch("olimex_p4_app.wait_boot", return_value={"boot": 42})):
-                result = replace(bench, spec, image, table, 41, begin, required_entry=b"Y" * 4096)
+                result = replace(bench, spec, image, table, 41, begin)
             begin.assert_called_once_with()
             restart.assert_called_once_with(bench)
             proof = json.loads(result.read_text())
             self.assertEqual(proof["write_sha256"], sha256(image).hexdigest())
             self.assertEqual(proof["write_md5"], md5(image, usedforsecurity=False).hexdigest())
             self.assertFalse((bench.out / "readback.bin").exists())
-        self.assertEqual([label for label, _ in calls], ["partition", "selector", "entry", "write"])
-        self.assertEqual(calls[2][1][:-1], ("verify-flash", "0x20000"))
+        self.assertEqual([label for label, _ in calls], ["partition", "selector", "write"])
 
 
 class MosProof(unittest.TestCase):

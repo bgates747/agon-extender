@@ -233,6 +233,38 @@ class FlashPath(TestCase):
                 ota.app_readback(self.target, 1, self.table, self.image)
             loader.assert_not_called()
 
+    def test_sync_retry_budget_and_reset_order(self):
+        from esptool.util import FatalError
+
+        for failures in range(4):
+            with (self.subTest(failures=failures), TemporaryDirectory() as folder,
+                  patch.object(ota, "mainboard_rom") as loader, patch.object(ota, "pulse") as reset,
+                  patch.object(ota, "wait_boot", return_value={"boot": 2}),
+                  patch.object(ota, "invoke_flash") as writer):
+                self.target.out = Path(folder)
+                rom = loader.return_value.return_value
+                def closed_before_reset(config):
+                    self.assertEqual(rom._port.close.call_count, reset.call_count)
+                reset.side_effect = closed_before_reset
+                rom.connect.side_effect = [FatalError("download mode detected but no sync reply")] * failures + [None]
+                rom.read_mac.return_value = tuple(range(6))
+                stub = rom.run_stub.return_value
+                stub.read_flash.side_effect = [self.table.ljust(4096, bytes([255])), self.selector(2)]
+                stub.flash_md5sum.return_value = md5(self.image, usedforsecurity=False).hexdigest()
+                if failures == 3:
+                    with self.assertRaisesRegex(RuntimeError, "three attempts"):
+                        ota.app_digest(self.target, 1, self.table, self.image)
+                    rom.run_stub.assert_not_called()
+                else:
+                    ota.app_digest(self.target, 1, self.table, self.image)
+                    stub.flash_md5sum.assert_called_once()
+                total = min(3, failures + 1)
+                self.assertEqual(rom.connect.call_count, total)
+                self.assertEqual(rom._port.close.call_count, total)
+                self.assertEqual(reset.call_count, min(2, failures))
+                self.assertEqual(len(list(Path(folder).glob("usb-sync-*.json"))), total)
+                writer.assert_not_called()
+
     def test_compact_verification_never_reads_application_bytes(self):
         expected = md5(self.image, usedforsecurity=False).hexdigest()
         for fault, error in (
@@ -568,7 +600,15 @@ class OffboardStage(TestCase):
         spec.update(candidate_slot=None, restore_slot=None)
         self.job["agon"] = spec["candidate_app"]
 
-        pending = {"component": "native_vdp", "method": "agon-flash-v1.9", "operation": "old-operation"}
+        prior = self.root / "old-operation"
+        prior.mkdir()
+        argv = ["old", "install-mainboard"]
+        bench.bench_process.record(prior / "supervisor-started.json", {"argv": argv})
+        identity = bench.bench_process.identity(1)
+        bench.bench_process.record(prior / "child-started.json", dict(identity, pid=2**30, pgid=2**30, argv=argv))
+        bench.bench_process.record(prior / "child-terminal.json", {"pid": 2**30, "returncode": 1,
+            "direct_child_joined": True, "group_terminal": True, "live_group_members": []})
+        pending = {"component": "native_vdp", "method": "agon-flash-v1.9", "operation": str(prior)}
         inventory = {"pending_operation": pending, "native_vdp": {}, "components": {}}
         for role, field in ota.COMPANIONS.items():
             proof = self.root / f"{role}.json"
@@ -579,7 +619,7 @@ class OffboardStage(TestCase):
 
         def replace(target, spec, selection, image, table, begin):
             slot = 0 if selection == "candidate" else 1
-            self.assertEqual(spec[f"{selection}_slot"], None if selection == "candidate" else slot)
+            self.assertIsNone(spec[f"{selection}_slot"])
             begin()
             journal = bench.bench_process.read(target.config["inventory"])["pending_operation"]
             if selection == "candidate":

@@ -60,12 +60,14 @@ def members(pgid):
     return rows
 
 
-def verify_child(folder, expected_argv, *, legacy=False, expected_returncode=0, allow_interruption=False):
+def verify_child(folder, expected_argv, *, legacy=False, expected_returncode=0,
+                 allow_interruption=False, historical=False):
     """Verify existing parent-written journals without inventing a tool result.
 
     Legacy mode is an explicit reconciliation of the former child_control
     format. Its records predate namespace fields, so the caller must obtain
     the native host view separately. No process is launched or killed here.
+    Historical mode admits joined receipts after a reboot for host-only review.
     """
     folder = Path(folder)
     start = read(folder / 'child-started.json')
@@ -76,9 +78,10 @@ def verify_child(folder, expected_argv, *, legacy=False, expected_returncode=0, 
         raise ValueError('Invalid child identity')
     if start['pgid'] != start['pid'] or terminal['pid'] != start['pid']:
         raise ValueError('Mismatched child/group terminal identity')
-    if start['boot'] != Path('/proc/sys/kernel/random/boot_id').read_text().strip():
+    same_boot = start['boot'] == Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+    if not same_boot and not historical:
         raise ValueError('Different host boot; reconcile the old run explicitly')
-    if not legacy and start.get('pid_namespace') != os.readlink('/proc/self/ns/pid'):
+    if same_boot and not legacy and start.get('pid_namespace') != os.readlink('/proc/self/ns/pid'):
         raise ValueError('Different process namespace; use the execution host view')
     if not str(start['start']).isdigit():
         raise ValueError('Missing process start identity')
@@ -91,7 +94,7 @@ def verify_child(folder, expected_argv, *, legacy=False, expected_returncode=0, 
             and terminal['group_terminal'] is True
             and terminal['live_group_members'] == []):
         raise ValueError('Child or group was not joined')
-    if members(start['pgid']):
+    if same_boot and members(start['pgid']):
         raise ValueError('Recorded process group is live')
     return dict(source='parent-written-wait-result', started=str(folder/'child-started.json'),
                 terminal=str(folder/'child-terminal.json'), child_pid=start['pid'],

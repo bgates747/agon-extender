@@ -334,7 +334,7 @@ class TestOta(unittest.TestCase):
             program.assert_not_called()
             self.assertFalse((path / "write-intent.json").exists())
 
-    def test_retry_requires_exact_production_entry_before_write(self):
+    def test_retry_ignores_outgoing_bytes(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
             table = b"T" * 3072
@@ -344,11 +344,10 @@ class TestOta(unittest.TestCase):
             loader = MagicMock()
             loader.read_flash.side_effect = [table, self.selector(1, 2), b"X" * 4096]
             program = MagicMock()
-            with self.assertRaisesRegex(RuntimeError, "production entry image"):
-                session_operations(loader, program, "mainboard", path)
-            self.assertEqual((path / "entry-readback.bin").read_bytes(), b"X" * 4096)
-            program.assert_not_called()
-            self.assertFalse((path / "write-intent.json").exists())
+            session_operations(loader, program, "mainboard", path)
+            program.assert_called_once()
+            self.assertFalse((path / "entry-readback.bin").exists())
+            self.assertEqual(loader.read_flash.call_count, 3)
 
 
 class TestBench(unittest.TestCase):

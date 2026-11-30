@@ -21,7 +21,9 @@ import olimex_p4_app
 import olimex_sd_stage as incremental
 import olimex_vdp_ota
 import olimex_firmware_status as firmware_status
-from olimex_cli import Observer, completion_markers
+import olimex_reports as reports
+from olimex_publication import ReportSet
+from olimex_cli import LIMIT, Observer, completion_markers, marker_bytes, report_run_result
 from olimex_flash import check_extent, flash_application, flash_mos, mainboard_programmer, mainboard_rom
 from passive_serial import open_passive_serial
 from reset_agon import status
@@ -96,6 +98,15 @@ def fixture_runs(kit):
     return {"run": kit["fixture"]}
 
 
+RUN_PHASE = r"run-[a-z][a-z0-9-]{0,23}"
+ATTEMPT_PHASE = rf"(?:{RUN_PHASE}|attempt-{RUN_PHASE}-[0-9]{{2}})"
+
+
+def arm_phase(phase):
+    repeat = re.fullmatch(rf"attempt-({RUN_PHASE})-[0-9]{{2}}", phase)
+    return repeat[1] if repeat else phase
+
+
 def fixture_results(job):
     if "results" in job:
         return job["results"]
@@ -135,13 +146,15 @@ def listener_batch(job):
     return f"RUN &{job['address']}\r\n{PARALLEL_LISTENER}\r\n".encode("ascii")
 
 
-def validate_fixture(job, schema, *, named, manual=False):
+def validate_fixture(job, schema, *, named, manual=False, report_verdict=False):
     sd_path(job["sd_program"], ("/test",))
     if "run_mirror" in job:
         if job["run_mirror"] not in ("on", "off"):
             raise ValueError("run_mirror must be on or off")
         if manual or "listener_handoff" in job:
             raise ValueError("run_mirror applies to automated RUN with fixture completion markers")
+    if job.get("report_retention", "overwrite") not in ("numbered", "overwrite"):
+        raise ValueError("Unknown report_retention policy")
     if named:
         if "sd_result" in job or "expected_agon" in job or "p4_probe" in job:
             raise ValueError("Named fixtures use dynamic result files")
@@ -175,7 +188,10 @@ def validate_fixture(job, schema, *, named, manual=False):
     else:
         if not 0 < job["seconds"] <= 1800:
             raise ValueError("Invalid fixture time bound")
-        completion_markers(job["success"], job["failure"])
+        if report_verdict:
+            marker_bytes(job["failure"])
+        else:
+            completion_markers(job["success"], job["failure"])
     if schema in (2, 3):
         inputs = fixture_inputs(job)
         if named and any(cwd not in PurePosixPath(path).parents for path in inputs):
@@ -210,6 +226,15 @@ def uart_upload_seconds(size):
     return 60 + ceil(size / 8000)
 
 
+def standard_emos_path(pin):
+    standard = bench_process.read(ROOT / "docs/olimex-firmware-standard.json")["emos"]
+    if (pin["bytes"], pin["sha256"]) == (standard["bytes"], standard["sha256"]):
+        path = standard["sd_restore"]
+        olimex_vdp_ota.require_cache_receipt(path, pin)
+        return path
+    return None
+
+
 def stage_seconds(kit):
     if not uart_transfer(kit):
         return 300
@@ -239,7 +264,9 @@ def preflight(kit):
     manual = "human_start" in kit
     if manual and (kit["human_start"] not in ("stage-only", "preload") or not named or len(jobs) != 1):
         raise ValueError("Human start requires stage-only or preload and exactly one named fixture")
-    targets = [path for job in jobs for path in validate_fixture(job, schema, named=named, manual=manual)]
+    report_verdict = kit.get("report_lifecycle", {}).get("verdict") == "report"
+    targets = [path for job in jobs for path in validate_fixture(
+        job, schema, named=named, manual=manual, report_verdict=report_verdict)]
     if "transfer" in kit and (schema != 3 or kit["transfer"] not in ("uart", "parlio")):
         raise ValueError('Schema 3 accepts "uart" or "parlio" as the transfer carrier')
     if uart_transfer(kit) and any("listener_handoff" in job for job in jobs):
@@ -292,6 +319,8 @@ def preflight(kit):
                 or not named or manual or not uart_transfer(kit)):
             raise ValueError("Agon Flash requires an automated named schema-3 mainboard-only job with UART staging")
         olimex_vdp_ota.validate(ota, pinned)
+    if "report_lifecycle" in kit:
+        reports.validate(kit, pinned)
     for component, spec in kit["firmware"].items():
         if spec is ota:
             continue
@@ -358,7 +387,31 @@ def offboard_proof(kit, job_sha, option):
             "job_sha256": job_sha, "files": len(pins), "bytes": verified["bytes_verified"]}
 
 
+def replaceable_pending(inventory, role):
+    pending = inventory.get("pending_operation")
+    if not pending:
+        return None
+    if pending["component"] != role:
+        raise RuntimeError(f"Unreconciled firmware operation on {pending['component']}")
+    if not pending.get("operation"):
+        raise RuntimeError("Unreconciled firmware operation lacks its worker journal")
+    folder = Path(pending["operation"])
+    # A recovery may have recorded its intent in a component subdirectory.
+    if not (folder / "supervisor-started.json").exists() and folder.parent.name.startswith("recover-after-"):
+        folder = folder.parent
+    supervisor = bench_process.read(folder / "supervisor-started.json")
+    terminal = bench_process.read(folder / "child-terminal.json")
+    bench_process.verify_child(folder, supervisor["argv"], expected_returncode=terminal["returncode"],
+                               allow_interruption=True, historical=True)
+    return pending
+
+
 class Bench:
+    reports = None
+    report_base = None
+    discard = None
+    reuse_stage = None
+
     def __init__(self, config, kit, out):
         self.config = config
         self.kit = kit
@@ -524,23 +577,21 @@ class Bench:
         if include_emos and "emos" in self.kit["firmware"]:
             emos = self.kit["firmware"]["emos"]
             for selection in ("candidate", "restore"):
-                payloads[f"{self.install_dir}/{selection}.bin"] = pinned(emos[f"{selection}_write"])
+                pin = emos[f"{selection}_write"]
+                if standard_emos_path(pin) is None:
+                    payloads[f"{self.install_dir}/{selection}.bin"] = pinned(pin)
 
         if ota := olimex_vdp_ota.spec_for(self.kit):
             inventory = bench_process.read(self.config["inventory"])
-            if ota["candidate_slot"] is None:
-                pending = inventory.get("pending_operation")
-                if not pending or (pending.get("component"), pending.get("method")) != (
-                        "native_vdp", "agon-flash-v1.9"):
-                    raise RuntimeError("Direct replacement requires a pending mainboard FLASH")
-                entry = {"supersedes": pending, "companions": olimex_vdp_ota.verified_companions(inventory)}
-            else:
-                verified = olimex_vdp_ota.installed(inventory, ota, "restore", allow_padded=True)
-                entry = {"verification_receipt": verified["verification_receipt"],
-                         "companions": olimex_vdp_ota.companion_pins(inventory)}
+            entry = {"supersedes": replaceable_pending(inventory, "native_vdp"),
+                     "companions": olimex_vdp_ota.verified_companions(inventory)}
+            if reuse := self.reusable_install(inventory, ota):
+                entry["reuse"] = reuse
             bench_process.record(self.out / "flash-entry.json", entry)
             if not self.offboard:
                 for selection in ("candidate", "restore"):
+                    if selection == "candidate" and entry.get("reuse"):
+                        continue
                     app = ota[f"{selection}_app"]
                     if path := olimex_vdp_ota.cached_app(ota, selection):
                         olimex_vdp_ota.require_cache_receipt(path, app)
@@ -652,7 +703,15 @@ class Bench:
                     elif op["action"] == "delete":
                         deletes.append(op)
 
-            for path in (*[p for p in payloads if p not in desired], *result_paths):
+            if self.reuse_stage:
+                for path, payload in payloads.items():
+                    metadata = existing(client, path)
+                    if metadata is None or metadata[0] != len(payload) or metadata[1] & 16:
+                        raise RuntimeError(f"Previously staged input differs: {path}")
+                uploads.clear()
+            fresh_inputs = () if self.reuse_stage else [p for p in payloads if p not in desired]
+            fresh_results = () if self.report_base and "human_start" not in self.kit else result_paths
+            for path in (*fresh_inputs, *fresh_results):
                 if existing(client, path) is not None:
                     raise RuntimeError(f"UART staging requires a fresh target: {path}")
             for directory in sorted({str(PurePosixPath(path).parent) for path in targets}):
@@ -707,39 +766,49 @@ class Bench:
         incremental.acknowledge(state)
         incremental.finish(inventory, state, client, stat)
 
-    def stage_parallel(self, payloads, result_paths, existing):
-        capabilities = self.get("/sd/fast")
+    def stage_parallel(self, payloads, result_paths, existing, *, require_uart=False):
         both = self.kit.get("schema", DEFAULT_SCHEMA) == 3
-        if capabilities.get("parallel_required_supported") is not True:
-            raise RuntimeError("P4 does not support required parallel uploads")
-        if both and capabilities.get("parallel_get_required_supported") is not True:
-            raise RuntimeError("P4 does not support required parallel downloads")
-        self.start_listener("stage", PARALLEL_LISTENER)
+        if not require_uart:
+            capabilities = self.get("/sd/fast")
+            if capabilities.get("parallel_required_supported") is not True:
+                raise RuntimeError("P4 does not support required parallel uploads")
+            if both and capabilities.get("parallel_get_required_supported") is not True:
+                raise RuntimeError("P4 does not support required parallel downloads")
+        self.start_listener("stage", LISTENER if require_uart else PARALLEL_LISTENER)
         targets = [*payloads, *result_paths]
         client = Client(self.url, self.out / "sd-stage-metadata.json", timeout=12)
         try:
             client.connect(require_fast=True)
             hello = client.rpc(1)
             required = 0x180 if both else 0x80
-            if len(hello) != 8 or struct.unpack_from("<H", hello, 6)[0] & required != required:
+            caps = struct.unpack_from("<H", hello, 6)[0] if len(hello) == 8 else None
+            if require_uart and (caps is None or caps & 0x180):
+                raise RuntimeError("The foreground listener is not UART-only")
+            if not require_uart and (caps is None or caps & required != required):
                 raise RuntimeError("The foreground listener lacks the required parallel capabilities")
             for directory in sorted({str(PurePosixPath(path).parent) for path in targets}):
-                client.make_directory(directory, parents=True)
+                if self.reuse_stage is None:
+                    client.make_directory(directory, parents=True)
             for path in targets:
-                if existing(client, path) is not None:
-                    raise RuntimeError(f"Parallel staging requires a fresh target: {path}")
+                remote = existing(client, path)
+                if self.reuse_stage is not None and path in payloads:
+                    if remote is None or remote[1] & 16 or remote[0] != len(payloads[path]):
+                        raise RuntimeError(f"Previously staged file is missing or differs in size: {path}")
+                elif remote is not None:
+                    raise RuntimeError(f"Staging requires a fresh target: {path}")
         finally:
             client.lock.close()
 
-        for number, (path, payload) in enumerate(payloads.items()):
+        uploads = payloads.items() if self.reuse_stage is None else ()
+        carrier = {"require_uart": True} if require_uart else {"require_parallel": True}
+        for number, (path, payload) in enumerate(uploads):
             prefix = self.out / f"stage-file-{number:02d}"
             source = prefix.with_suffix(".bin")
             with source.open("xb") as stream:
                 stream.write(payload)
             staged = StagedClient(self.url, prefix.with_suffix(".json"))
             try:
-                result = staged.begin("put", path, source=source, activate=True,
-                                      require_parallel=True)
+                result = staged.begin("put", path, source=source, activate=True, **carrier)
                 bench_process.record(prefix.with_suffix(".receipt.json"),
                                      {"target": path, "result": result})
             finally:
@@ -779,8 +848,7 @@ class Bench:
         original = spec.get(f"{selection}_app", spec[f"{selection}_write"])
         role, hash_field = INVENTORY[component]
         inventory = bench_process.read(self.config["inventory"])
-        pending = inventory.get("pending_operation")
-        required_entry = None
+        pending = replaceable_pending(inventory, role)
         if retry:
             original_attempt = self.out.parent / f"install-{component}"
             if (not pending or pending["component"] != role or
@@ -788,9 +856,7 @@ class Bench:
                     Path(pending["operation"]).resolve() != original_attempt.resolve() or
                     pending["write_sha256"] != sha256(image).hexdigest()):
                 raise RuntimeError(f"The firmware record does not bind the original {component} failure")
-            required_entry = pinned(spec["restore_write"])
-        elif pending:
-            raise RuntimeError("A prior firmware action requires reconciliation")
+
         bench_process.record(self.out / "inventory-before.json", inventory)
 
         def begin():
@@ -798,11 +864,13 @@ class Bench:
                 "component": role, "selection": selection, "operation": str(self.out),
                 "write_sha256": sha256(image).hexdigest(), "recorded_epoch": time.time(),
             }
+            if pending:
+                inventory["pending_operation"]["supersedes"] = pending["operation"]
             inventory["ready_claim"] = False
             self.update_inventory(inventory)
 
         if component == "emos":
-            sd_rom = f"{self.install_dir}/{selection}.bin"
+            sd_rom = standard_emos_path(spec[f"{selection}_write"]) or f"{self.install_dir}/{selection}.bin"
             mode = getattr(self, "firmware_proof", None)
             if mode and selection in mode.get("mos_status", []):
                 root = job_root or self.out.parent
@@ -815,12 +883,11 @@ class Bench:
             table = pinned(spec["partition_table"])
             if component == "p4":
                 result = olimex_p4_app.replace(self, spec, image, table, before["boot"],
-                                              begin, required_entry=required_entry)
+                                              begin)
             else:
                 result = flash_application(
                     component, self.c["ports"][0],
-                    self.config["mainboard_mac"], spec, image, table, self.out, begin,
-                    required_entry=required_entry)
+                    self.config["mainboard_mac"], spec, image, table, self.out, begin)
                 if result.read_bytes() != image:
                     raise RuntimeError("Independent mainboard application readback differs")
                 bench_process.record(self.out / "write-verified.json", {
@@ -853,24 +920,43 @@ class Bench:
         inventory["source"] = "Olimex operator verified write and CLI"
         self.update_inventory(inventory)
 
-    def firmware_ota(self, spec, selection, root):
+    def install_custody(self):
+        path = self.config.get("report_lease_state")
+        owner = getattr(self, "operator", None)
+        if path and owner:
+            return {"lease": reports.lease(path, owner), "mainboard": self.config["mainboard_mac"]}
+
+    def reusable_install(self, inventory, spec):
+        entry = inventory.get("native_vdp") or {}
+        custody = self.install_custody()
+        if (not custody or inventory.get("pending_operation") or entry.get("custody") != custody
+                or entry.get("sha256") != spec["candidate_app"]["sha256"]
+                or spec["candidate_slot"] not in (None, entry.get("slot"))):
+            return None
+        proof = olimex_vdp_ota.installed(inventory, spec, "candidate")
+        if (proof.get("custody") != custody or
+                proof.get("companions") != olimex_vdp_ota.companion_pins(inventory)):
+            return None
+        path = Path(proof["verification_receipt"])
+        parent = path.parent
+        supervisor = bench_process.read(parent / "supervisor-started.json")
+        bench_process.verify_child(parent, supervisor["argv"])
+        return str(path)
+
+    def firmware_ota(self, spec, selection, root, *, verify_only=False):
         inventory = bench_process.read(self.config["inventory"])
-        entry = bench_process.read(root / "stage" / "flash-entry.json")
-        replacing = spec["candidate_slot"] is None
-        prior = None
-        if replacing and selection == "candidate":
-            if entry["supersedes"] != inventory.get("pending_operation"):
-                raise RuntimeError("The pending mainboard FLASH changed after staging")
-            companions = olimex_vdp_ota.verified_companions(inventory)
-        else:
-            previous = "restore" if selection == "candidate" else "candidate"
-            previous_receipt = (Path(entry["verification_receipt"]) if previous == "restore"
-                                else root / "install-mainboard" / "independent-verification.json")
-            prior = olimex_vdp_ota.installed(inventory, spec, previous, receipt_path=previous_receipt,
-                                            allow_padded=selection == "candidate")
-            companions = olimex_vdp_ota.companion_pins(inventory)
-            if replacing:
-                spec = {**spec, "restore_slot": 1 - prior["slot"]}
+        companions = olimex_vdp_ota.verified_companions(inventory)
+        stage = root / "stage" / "flash-entry.json"
+        durable = selection == "restore" and getattr(self, "production_return", False)
+        entry = bench_process.read(stage) if not durable else {"companions": companions}
+        if not verify_only and selection == "candidate" and entry.get("supersedes") != inventory.get("pending_operation"):
+            raise RuntimeError("Pending firmware operation changed after staging")
+        pending = replaceable_pending(inventory, "native_vdp")
+        if not verify_only and selection == "candidate" and entry.get("reuse"):
+            if self.reusable_install(inventory, spec) != entry["reuse"]:
+                raise RuntimeError("Installation changed after staging for reuse")
+            bench_process.record(self.out / "reused-install.json", {"verification_receipt": entry["reuse"]})
+            return
         expected_companions = dict(entry["companions"])
         if mode := getattr(self, "firmware_proof", None):
             for role, field in olimex_vdp_ota.COMPANIONS.items():
@@ -885,7 +971,11 @@ class Bench:
         image = pinned(app)
         table = pinned(spec["partition_table"])
         slot = spec[f"{selection}_slot"]
-        olimex_vdp_ota.stage_proof(self, root, selection, app)
+        if durable:
+            path = olimex_vdp_ota.production_path(app)
+            olimex_vdp_ota.require_cache_receipt(path, app)
+        else:
+            olimex_vdp_ota.stage_proof(self, root, selection, app)
         self.validate_ports()
         self.idle()
         bench_process.record(self.out / "inventory-before.json", inventory)
@@ -898,14 +988,29 @@ class Bench:
                 "write_sha256": app["sha256"], "method": "agon-flash-v1.9", "slot": slot,
                 "recorded_epoch": time.time(),
             }
-            if replacing and selection == "candidate":
-                inventory["pending_operation"]["supersedes"] = entry["supersedes"]["operation"]
+            if pending:
+                inventory["pending_operation"]["supersedes"] = pending["operation"]
             inventory["ready_claim"] = False
             self.update_inventory(inventory)
 
-        selected, boot = olimex_vdp_ota.replace(self, spec, selection, image, table, begin)
+        if verify_only:
+            original = root / ("install-mainboard" if selection == "candidate" else "restore-mainboard")
+            failed_sync = original / "usb-sync-03.json"
+            if not failed_sync.exists() or bench_process.read(failed_sync).get("retryable") is not True:
+                raise RuntimeError("Verification-only retry requires a recorded transient sync failure")
+            if (not pending or Path(pending["operation"]).resolve() != original.resolve()
+                    or pending["selection"] != selection or pending["write_sha256"] != app["sha256"]
+                    or pending["slot"] != slot or pending["method"] != "agon-flash-v1.9"):
+                raise RuntimeError("Verification retry requires the same pending write, slot and incoming image")
+            if (bench_process.read(original / "ota-reboot-announced.json") !=
+                    {"checksum_ok": True, "reboot_announced": True} or
+                    not bench_process.read(original / "after-flash-mos.json").get("prompt")):
+                raise RuntimeError("Original FLASH completion or MOS return is missing")
+            selected, boot = olimex_vdp_ota.compact_verify(self, slot, table, image)
+        else:
+            selected, boot = olimex_vdp_ota.replace(self, spec, selection, image, table, begin)
         nonce = selected.get("runtime_boot_nonce")
-        if nonce and prior and prior.get("runtime_boot_nonce") == nonce:
+        if nonce and (inventory.get("native_vdp") or {}).get("runtime_boot_nonce") == nonce:
             raise RuntimeError("New VDP firmware proof repeats the previous VDP boot nonce")
         slot = selected["slot"]
         if bench_process.read(self.config["inventory"]) != inventory:
@@ -918,12 +1023,13 @@ class Bench:
             "boot_cli_ready": True, "mos_boot": boot,
             "companions": companions, "verified_epoch": time.time(),
             "verification_receipt": str(receipt_path.resolve()),
-            "status": "verified-standard" if selection == "restore" and slot == 0 else "verified-exception",
+            "status": "verified-standard" if selection == "restore" else "verified-exception",
+            "custody": self.install_custody(),
         }
         olimex_vdp_ota.require_image(receipt, spec, selection)
         bench_process.record(receipt_path, receipt)
         inventory["components"]["native_vdp_sha256"] = app["sha256"]
-        inventory["native_vdp"] = dict(receipt, prior=inventory["native_vdp"])
+        inventory["native_vdp"] = dict(receipt, prior=inventory.get("native_vdp"))
         inventory["pending_operation"] = None
         inventory["recorded_epoch"] = time.time()
         inventory["source"] = "Olimex Agon Flash with independent selected-image and MOS verification"
@@ -945,8 +1051,16 @@ class Bench:
         named = "fixtures" in self.kit
         if ota := olimex_vdp_ota.spec_for(self.kit):
             inventory = bench_process.read(self.config["inventory"])
-            olimex_vdp_ota.installed(inventory, ota, "candidate", receipt_path=(
-                self.out.parent / "install-mainboard" / "independent-verification.json"))
+            folder = self.out.parent / "install-mainboard"
+            if (self.out.parent / "verify-candidate" / "complete.json").is_file():
+                folder = self.out.parent / "verify-candidate"
+            reuse = folder / "reused-install.json"
+            receipt = folder / "independent-verification.json"
+            if reuse.exists():
+                receipt = Path(bench_process.read(reuse)["verification_receipt"])
+                if self.reusable_install(inventory, ota) != str(receipt):
+                    raise RuntimeError("The reused install is no longer current under this reservation")
+            olimex_vdp_ota.installed(inventory, ota, "candidate", receipt_path=receipt)
         handoff = job.get("listener_handoff")
         offboard = getattr(self, "offboard", None)
         leave_reports = bool(offboard or defer_results)
@@ -960,6 +1074,17 @@ class Bench:
         if not leave_reports:
             self.idle()
         self.keyboard()
+        publication = None
+        if self.report_base and not human_phase and uart_transfer(self.kit):
+            publisher = self.publication(job)
+            context = nullcontext(None) if offboard else self.uart_listener("report-paths", check_startup=False)
+            with context as client:
+                publication = publisher.prepare(self.out, self.job_sha256, self.report_fence(), client,
+                                                self.discard, offboard=offboard["verification_sha256"] if offboard else None)
+        attempt = None
+        if self.reports:
+            stage = bench_process.read(self.out.parent / "stage/report-stage.json")
+            attempt = self.reports.prepare(phase, job, stage, token=publication["token"] if publication else None)
         with open_passive_serial(self.c["ports"][0], timeout=0.2) as reader:
             with (output_dir / transcript_file).open("xb") as transcript:
                 observer = Observer(reader, transcript, self.type_line)
@@ -1003,11 +1128,31 @@ class Bench:
                     if returned.lower() != prompt.lower():
                         raise RuntimeError("MOS returned to a different directory after the fixture")
                     prompt = returned
+                elif attempt:
+                    if self.reports.fence() != attempt["fence"]:
+                        raise RuntimeError("Custody or boot changed before RUN")
+                    argument = " " + attempt["token"] if attempt["mode"] == "token-v1" else ""
+                    command = f"RUN &{job['address']}{argument}"
+                    transcript_start = transcript.tell()
+                    report_verdict = self.reports.config.get("verdict") == "report"
+                    success = None if report_verdict else job["success"]
+                    witness = observer.run_report(command, prompt, success, job["failure"], job["seconds"])
+                    if report_verdict and self.reports.fence() != attempt["fence"]:
+                        raise RuntimeError("Custody or boot changed during RUN")
+                    transcript.flush()
+                    os.fsync(transcript.fileno())
+                    path = output_dir / transcript_file
+                    witness.update(transcript_bytes=path.stat().st_size, transcript_start=transcript_start,
+                                   transcript_sha256=reports.digest(path),
+                                   token=attempt["token"], command=command, prompt=prompt.decode("ascii"))
+                    reports.publish(self.out / "report-run.json", witness)
                 else:
+                    if publication and publication["fence"] != self.report_fence():
+                        raise RuntimeError("Reservation or boot changed before fixture dispatch")
                     observer.run(f"RUN &{job['address']}", prompt, job["success"].encode(),
                                  job["failure"].encode(), job["seconds"], uart_end=job.get("uart_end"),
                                  mirror_off=job.get("run_mirror") == "off")
-                if leave_reports:
+                if leave_reports and not attempt:
                     returned = observer.witness("post-run-witness")
                     if returned.lower() != prompt.lower():
                         raise RuntimeError("MOS returned to a different directory after the fixture")
@@ -1021,10 +1166,59 @@ class Bench:
                     prompt = observer.change_directory("restore-cwd", entry, prompt)
                 observer.mirror_off(prompt)
 
-        if not handoff and not leave_reports:
+        if publication:
+            if publication["fence"] != self.report_fence():
+                raise RuntimeError("Reservation or boot changed during the fixture")
+            reports.publish(self.out / "workload.json", {"token": publication["token"],
+                            "outcome": witness["outcome"] if attempt else "passed"})
+        if attempt and defer_results:
+            reports.publish(self.out / "reports-pending.json", {
+                "attempt": attempt["token"], "paths": attempt["paths"], "collection": "pending-pc-copy",
+            })
+            if witness["outcome"] == "failed":
+                raise RuntimeError("Fixture failed; report collection is pending")
+        elif attempt:
+            self.finish_reports(self.out, job, attempt, witness)
+        elif not handoff and not leave_reports:
             self.collect_results(job, output_dir, named)
+            if publication:
+                self.publish_ordinary(self.out, job, output_dir)
+                with self.uart_listener("report-cleanup", check_startup=False) as client:
+                    self.publication(job).clean_collected(client, publication)
 
-    def collect_results(self, job, output_dir, named, *, listener_online=False):
+    def report_fence(self):
+        custody = self.install_custody()
+        if custody:
+            fence = dict(custody, agon_boot=status(self.url)["boot"])
+            if not self.offboard:
+                fence["p4_boot"] = self.get("/sd/fast")["boot"]
+            return fence
+
+    def publication(self, job):
+        if "results" not in job:
+            job = dict(job, cwd=str(PurePosixPath(job["sd_program"]).parent), results=fixture_results(job))
+        board = self.config["mainboard_mac"] + self.kit.get("incremental_stage", {}).get("card_id", "")
+        return ReportSet(self.report_base, board, job)
+
+    def publish_ordinary(self, origin, job, files_dir):
+        attempt = bench_process.read(origin / "publication-attempt.json")
+        if (attempt["manifest"] != self.job_sha256 or bench_process.read(origin / "workload.json")
+                != {"outcome": "passed", "token": attempt["token"]}):
+            raise RuntimeError("Report collection requires the original successful RUN")
+        self.publication(job).publish(attempt, {path: files_dir / (PurePosixPath(path).name if "results" in job else "result.txt")
+                                               for path in fixture_results(job)})
+
+    def finish_reports(self, origin, job, attempt, witness):
+        valid = self.reports.collect(origin, job, attempt, witness)
+        if self.report_base and valid and witness["outcome"] != "failed":
+            publication = bench_process.read(origin / "publication-attempt.json")
+            self.publication(job).publish(publication, {
+                path: origin / f"report-{i:02d}" / PurePosixPath(path).name
+                for i, path in enumerate(job["results"])})
+        if witness["outcome"] == "failed" or not valid:
+            raise RuntimeError("Fixture or report failed; see the attempt and per-report receipts")
+
+    def collect_results(self, job, output_dir, named, *, listener_online=False, original=None):
         result_path = self.out / "result.txt"
         def check_result():
             if result_path.read_bytes().decode("ascii").splitlines() != job["expected_agon"]:
@@ -1049,9 +1243,24 @@ class Bench:
                     for number, path in enumerate(paths, start=1):
                         channel = f"sd-collect-{number:02d}" if named else "sd-collect"
                         destination = output_dir / PurePosixPath(path).name if named else result_path
+                        if original:
+                            prior = [original, *sorted(original.parent.glob(f"collect-{original.name}-*"))]
+                            for folder in prior:
+                                receipt = folder / f"{channel}.receipt.json"
+                                source = (folder / "results" if folder == original else folder) / destination.name
+                                if folder == self.out or not receipt.is_file() or not source.is_file():
+                                    continue
+                                saved = bench_process.read(receipt)
+                                if (saved["target"] == path and saved.get("sha256") == reports.digest(source)
+                                        and saved["bytes"] == source.stat().st_size and saved["bytes"] > 0):
+                                    os.link(source, destination)
+                                    bench_process.record(self.out / receipt.name, saved)
+                                    break
+                            if destination.exists():
+                                continue
                         display.start_file(path, sizes.get(path))
                         result = self.staged_uart(channel, "get", path, destination=destination)
-                        bench_process.record(self.out / f"{channel}.receipt.json", {**result, "target": path})
+                        bench_process.record(self.out / f"{channel}.receipt.json", {**result, "target": path, "sha256": reports.digest(destination)})
                         display.finish_file(result["bytes"])
                         if named and not result["bytes"]:
                             raise RuntimeError(f"Fixture produced an empty report: {path}")
@@ -1093,6 +1302,9 @@ class Bench:
     def handback(self, restores=None):
         if restores is None:
             restores = {c: self.out.parent / f"restore-{c}" for c in self.kit["firmware"]}
+        verified_restore = self.out.parent / "verify-restore"
+        if (verified_restore / "complete.json").is_file() and "mainboard" in restores:
+            restores["mainboard"] = verified_restore
         self.verify_mos("handback-mos")
         self.idle()
         self.validate_ports()
@@ -1133,8 +1345,13 @@ class Bench:
         root = self.out.parent
         history = recovery_history(args, self.kit, failed, owner, binding)
         inventory = bench_process.read(self.config["inventory"])
-        if inventory.get("pending_operation"):
-            raise RuntimeError("Unreconciled firmware operation. Inspect the inventory and original write evidence")
+        pending = inventory.get("pending_operation")
+        if pending and pending["component"] not in {INVENTORY[c][0] for c in self.kit["firmware"]}:
+            raise RuntimeError("Unreconciled firmware operation on another component")
+        if pending:
+            if not pending.get("operation"):
+                raise RuntimeError("Unreconciled firmware operation lacks its worker journal")
+            replaceable_pending(inventory, pending["component"])
         changed, restores = [], {}
         for component in reversed(firmware_order(self.kit)):
             spec = self.kit["firmware"][component]
@@ -1142,30 +1359,12 @@ class Bench:
             operation = next((phase for phase in reversed(history)
                               if phase in (f"install-{component}", f"retry-{component}",
                                            f"restore-{component}")), None)
-            selection = "restore" if operation in (None, f"restore-{component}") else "candidate"
-            ota = spec is olimex_vdp_ota.spec_for(self.kit)
-            suffix = "app" if ota else "write"
-            extent = spec[f"{selection}_{suffix}"]
-            digest = spec.get(f"{selection}_app", extent)["sha256"]
-            if inventory["components"][field] != digest:
-                raise RuntimeError(f"Inventory does not establish the expected {component} image")
-            receipt_path = root / operation / "independent-verification.json" if operation else None
-            if ota:
-                olimex_vdp_ota.installed(inventory, spec, selection, receipt_path=receipt_path,
-                                         allow_padded=operation is None)
-            if receipt_path is None:
-                continue
-            receipt = bench_process.read(receipt_path)
-            if (receipt["component"] != role or receipt["selection"] != selection
-                    or receipt["sha256"] != digest or receipt["boot_cli_ready"] is not True
-                    or receipt["verified_extent_sha256"] != extent["sha256"]
-                    or receipt["verified_extent_bytes"] != extent["bytes"]
-                    or Path(inventory[role]["verification_receipt"]).resolve() != receipt_path.resolve()):
-                raise RuntimeError(f"Firmware evidence does not bind {component} to the original operation")
-            if selection == "restore":
-                restores[component] = receipt_path.parent
-            elif ota or extent["sha256"] != spec["restore_write"]["sha256"]:
+            if (pending and pending["component"] == role or
+                    operation and not operation.startswith("restore-") or
+                    failed in (f"install-{component}", f"retry-{component}", f"restore-{component}")):
                 changed.append(component)
+            elif operation:
+                restores[component] = root / operation
         bench_process.record(self.out / "plan.json", {"failed": failed, "restore": changed,
                                                      "completed": history})
         for component in changed:
@@ -1175,18 +1374,58 @@ class Bench:
             restore.lock = self.lock
             restore.offboard = getattr(self, "offboard", None)
             if component == "mainboard" and olimex_vdp_ota.spec_for(self.kit):
+                restore.production_return = True
+                restore.firmware_proof = None
+                spec = self.kit["firmware"][component]
+                # FLASH selects its alternate. Bind handback to the actual verified slot.
+                spec["restore_slot"] = None
                 restore.firmware(component, "restore", job_root=root)
             else:
                 restore.firmware(component, "restore", job_root=root)
             restores[component] = folder
         self.handback(restores)
 
-    def perform(self, phase, *, recovery=None, defer_results=False):
+    def perform(self, phase, *, recovery=None, resume_reports=None, defer_results=False, collect=None):
         path = Path(self.config["operation_lock"])
         with path.open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             self.lock = lock
-            if recovery is not None:
+            if self.reports:
+                self.reports.custody()
+            if phase == "return-production":
+                self.production_return = True
+                self.firmware_proof = None
+                spec = self.kit["firmware"]["mainboard"]
+                spec["restore_slot"] = None
+                self.firmware_ota(spec, "restore", self.out.parent)
+                self.handback({"mainboard": self.out})
+            elif phase in ("verify-candidate", "verify-restore"):
+                self.firmware_ota(self.kit["firmware"]["mainboard"], phase.split("-")[1],
+                                  self.out.parent, verify_only=True)
+            elif collect:
+                origin, job = collect
+                attempt = bench_process.read(origin / "publication-attempt.json")
+                publisher = self.publication(job)
+                if (origin / "published.json").exists():
+                    published = bench_process.read(origin / "published.json")
+                    if published["token"] != attempt["token"] or attempt["manifest"] != self.job_sha256:
+                        raise RuntimeError("Published attempt identity differs")
+                    bench_process.record(self.out / "collection-reused.json", published)
+                    return
+                owner = bench_process.read(publisher.state)
+                if (self.job_sha256 != attempt["manifest"] or owner["token"] != attempt["token"]
+                        or bench_process.read(origin / "workload.json") != {"token": attempt["token"], "outcome": "passed"}):
+                    raise RuntimeError("The original report owner or workload differs")
+                if not owner.get("archives"):
+                    if not attempt["fence"] or attempt["fence"] != self.report_fence():
+                        raise RuntimeError("Legacy collection needs continuous custody and boot")
+                    self.collect_results(job, self.out, True, original=origin)
+                    self.publish_ordinary(origin, job, self.out)
+            elif resume_reports is not None:
+                origin, job, attempt, witness = resume_reports
+                self.validate_ports()
+                self.finish_reports(origin, job, attempt, witness)
+            elif recovery is not None:
                 self.recover(*recovery)
             elif phase == "verify-mos":
                 self.verify_mos()
@@ -1194,7 +1433,18 @@ class Bench:
                 raise RuntimeError("Recovery has started in this evidence directory")
             elif phase == "stage":
                 self.validate_ports()
+                if self.reports:
+                    fence = self.reports.fence()
+                    if self.reuse_stage and fence != self.reuse_stage["fence"]:
+                        raise RuntimeError("Stage reuse requires uninterrupted custody, firmware and boots")
                 self.stage()
+                if self.reports:
+                    if self.reports.fence() != fence:
+                        raise RuntimeError("Custody or boot changed during staging")
+                    reports.publish(self.out / "report-stage.json", {
+                        "binding": self.reports.binding, "fence": fence,
+                        "reused_from": self.reuse_stage["source"] if self.reuse_stage else None,
+                    })
             elif phase in ("preload", "enter-cwd") or phase in fixture_runs(self.kit):
                 if defer_results:
                     self.invoke(phase, defer_results=True)
@@ -1211,6 +1461,10 @@ class Bench:
 def child_argv(args, phase, *, defer_results=False):
     argv = [sys.executable, str(Path(__file__).resolve()), "--job", str(args.job),
             "--sha256", args.sha256, "--config", str(args.config), "--out", str(args.out)]
+    if getattr(args, "reuse_stage", None):
+        argv.extend(("--reuse-stage", str(args.reuse_stage)))
+    if getattr(args, "discard_report", None) and phase.startswith(("run-", "attempt-run-")):
+        argv.extend(("--discard-report", args.discard_report))
     if option := getattr(args, "offboard_stage", None):
         argv.extend(("--offboard-stage", *option))
     if getattr(args, "replace_unverified_mainboard", False):
@@ -1221,12 +1475,19 @@ def child_argv(args, phase, *, defer_results=False):
 
 
 def prior_argv(args, kit, phase, supervisor):
-    argv = child_argv(args, phase)
-    if phase.startswith("run-") and (job := fixture_runs(kit).get(phase)) and "listener_handoff" not in job:
-        deferred = child_argv(args, phase, defer_results=True)
-        if supervisor["argv"] == deferred:
-            return deferred
-    return argv
+    original = argparse.Namespace(**vars(args))
+    observed = supervisor["argv"]
+    original.discard_report = None
+    if "--discard-report" in observed and arm_phase(phase).startswith("run-"):
+        position = observed.index("--discard-report") + 1
+        if position >= len(observed) or not re.fullmatch(reports.TOKEN, observed[position]):
+            raise RuntimeError("Invalid report disposition in original supervisor receipt")
+        original.discard_report = observed[position]
+    allow_defer = arm_phase(phase).startswith("run-")
+    if kit and allow_defer:
+        job = fixture_runs(kit).get(arm_phase(phase))
+        allow_defer = job is not None and "listener_handoff" not in job
+    return child_argv(original, phase, defer_results=allow_defer and "--defer-results" in observed)
 
 
 def runtime_preflight(kit, config):
@@ -1240,6 +1501,193 @@ def runtime_preflight(kit, config):
         mainboard_rom()
     elif "mainboard" in kit["firmware"]:
         mainboard_programmer()
+    if "report_lifecycle" in kit and not Path(config["report_lease_state"]).is_absolute():
+        raise ValueError("Report lifecycle requires the absolute scheduler state path")
+
+
+def verify_bound_phase(args, phase, owner, binding, *, code=None, historical=False):
+    folder = args.out / phase
+    supervisor = bench_process.read(folder / "supervisor-started.json")
+    argv = prior_argv(args, None, phase, supervisor)
+    if (supervisor["owner"] != owner or supervisor["lease"] != f"chat:{owner}"
+            or supervisor["phase"] != phase or supervisor["argv"] != argv
+            or bench_process.read(folder / "operation-binding.json") != binding):
+        raise RuntimeError(f"Original operator, packet or config differs for {phase}")
+    result = bench_process.read(folder / "child-terminal.json")["returncode"]
+    if code is not None and result != code:
+        raise RuntimeError(f"Unexpected exit for {phase}: {result}")
+    if result:
+        failure = bench_process.read(folder / "blocked.json")
+        if (failure["owner"], failure["lease"], failure["phase"]) != (owner, f"chat:{owner}", phase):
+            raise RuntimeError(f"Unbound failure receipt for {phase}")
+    elif bench_process.read(folder / "complete.json")["state"] != "completed":
+        raise RuntimeError(f"Missing successful completion for {phase}")
+    bench_process.verify_child(folder, argv, expected_returncode=result,
+                               allow_interruption=bool(result), historical=historical)
+    return result
+
+
+def report_resume_names(args, run):
+    name = re.compile(rf"resume-{re.escape(run)}-[0-9]{{2}}")
+    names = sorted(path.name for path in args.out.iterdir() if name.fullmatch(path.name))
+    if names != [f"resume-{run}-{index:02d}" for index in range(1, len(names) + 1)]:
+        raise RuntimeError(f"Unexpected or out-of-order report resume for {run}")
+    return names
+
+
+def verify_report_run(args, run, owner, binding, *, successful):
+    code = verify_bound_phase(args, run, owner, binding)
+    resumes = report_resume_names(args, run)
+    for index, name in enumerate(resumes):
+        if code == 0 and (index or not (args.out / run / "reports-pending.json").is_file()):
+            raise RuntimeError(f"Unexpected report resume after completion: {name}")
+        code = verify_bound_phase(args, name, owner, binding)
+    if successful and code:
+        raise RuntimeError(f"No completed report collection for {run}")
+    return resumes
+
+
+def report_resume(args, phase, run, order, kit, owner, binding):
+    if any((args.out / later).exists() for later in order[order.index(arm_phase(run)) + 1:]):
+        raise RuntimeError("A successor phase already started")
+    if any(args.out.glob("recover-after-*")):
+        raise RuntimeError("Bench recovery has already started")
+    if (verify_bound_phase(args, run, owner, binding) == 0 and
+            not (args.out / run / "reports-pending.json").is_file()):
+        raise RuntimeError("The original report phase already completed")
+    resumes = report_resume_names(args, run)
+    if not resumes or resumes[-1] != phase:
+        raise RuntimeError("Use the next numbered report resume")
+    for prior in resumes[:-1]:
+        if verify_bound_phase(args, prior, owner, binding) == 0:
+            raise RuntimeError("The report collection already completed")
+    return original_report_run(args, run, kit, binding)
+
+
+def original_report_run(args, run, kit, binding):
+    origin = args.out / run
+    attempt = bench_process.read(origin / "report-attempt.json")
+    witness = bench_process.read(origin / "report-run.json")
+    job = fixture_runs(kit)[arm_phase(run)]
+    config = kit["report_lifecycle"]
+    mode = config["mode"]
+    success = "returned" if config.get("verdict") == "report" else "passed"
+    argument = f" {attempt['token']}" if mode == "token-v1" else ""
+    command = f"RUN &{job['address']}{argument}"
+    if (attempt["phase"] != arm_phase(run) or attempt["mode"] != mode or attempt["binding"] != binding
+            or attempt["program"] != job["sd_program"] or attempt["fixture"] != job["agon"]["sha256"]
+            or attempt["paths"] != job["results"]
+            or not re.fullmatch(reports.TOKEN, attempt["token"]) or witness["token"] != attempt["token"]
+            or witness["command"] != command or witness["outcome"] not in (success, "failed")
+            or bench_process.read(origin / "dispatch-run.json")["command"] != command):
+        raise RuntimeError("The original RUN and report attempt do not agree")
+    return origin, job, attempt, witness
+
+
+def operation_binding(args, config):
+    binding = {"cwd": str(Path.cwd()), "job_sha256": args.sha256, "config": config,
+               "reset_config_sha256": sha256(Path(config["reset_config"]).read_bytes()).hexdigest()}
+    return {"sha256": sha256(json.dumps(binding, sort_keys=True).encode()).hexdigest()}
+
+
+def report_base(args, kit):
+    if spec := kit.get("incremental_stage"):
+        return Path(spec["receipt"]).resolve().parent / "reports"
+    folder = args.job.resolve().parent
+    project = next((p for p in (folder, *folder.parents) if (p / ".git").exists()), None)
+    return project / "build/olimex/reports" if project else folder / "bench-reports"
+
+
+def import_reports(args, phase, run, kit, config):
+    job = fixture_runs(kit).get(arm_phase(run))
+    if not job or kit.get("report_lifecycle", {}).get("mode") != "token-v1":
+        raise ValueError("PC report import requires the original named token-v1 job")
+    source = args.import_reports.resolve(strict=True)
+    if not source.is_dir():
+        raise ValueError("Use a local directory of reports copied from the SD card")
+    binding = operation_binding(args, config)
+    origin = args.out / run
+    owner = bench_process.read(origin / "supervisor-started.json")["owner"]
+    if args.operator is not None and args.operator != owner:
+        raise RuntimeError("Operator differs from the original run")
+    with (args.out / f".import-{run}.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        code = verify_bound_phase(args, run, owner, binding, historical=True)
+        origin, job, attempt, witness = original_report_run(args, run, kit, binding)
+        if code == 0 and bench_process.read(origin / "reports-pending.json") != {
+            "attempt": attempt["token"], "paths": attempt["paths"], "collection": "pending-pc-copy",
+        }:
+            raise RuntimeError("The original run did not defer report collection")
+        transcript_size = witness["transcript_bytes"]
+        # The prefix includes the setup exchanges and their buffered input.
+        if type(transcript_size) is not int or not 0 < transcript_size <= 16 * LIMIT:
+            raise RuntimeError("Invalid original RUN transcript size")
+        with (origin / "results/vdp-usb.bin").open("rb") as stream:
+            transcript = stream.read(transcript_size)
+        if len(transcript) != transcript_size or sha256(transcript).hexdigest() != witness["transcript_sha256"]:
+            raise RuntimeError("Original RUN transcript differs")
+        prompt = f"{job['cwd']} *".encode("ascii")
+        if kit["report_lifecycle"].get("verdict") == "report":
+            success, failure = None, marker_bytes(job["failure"])
+        else:
+            success, failure = completion_markers(job["success"], job["failure"])
+        start = witness.get("transcript_start", 0)
+        if type(start) is not int or not 0 <= start < transcript_size:
+            raise RuntimeError("Invalid original RUN transcript start")
+        observed = report_run_result(transcript[start:], witness["command"], prompt, success, failure)
+        if observed != {key: witness[key] for key in ("outcome", "output")}:
+            raise RuntimeError("Original RUN witness differs from its UART capture")
+        # Imports have separate, immutable evidence from the physical run or recovery.
+        output = args.out / phase
+        if (output / "import-summary.json").exists():
+            summary = bench_process.read(output / "import-summary.json")
+            if summary["attempt"] != attempt["token"] or summary["job_sha256"] != args.sha256:
+                raise RuntimeError("PC import attempt differs")
+            return 0 if summary["passed"] else 1
+        output.mkdir()
+        reports.sync_directory(args.out)
+        results = reports.import_pc_reports(source, output, origin, job, attempt, witness)
+        accepted = all(result["accepted"] for result in results)
+        passed = accepted and witness["outcome"] != "failed"
+        if passed and (origin / "publication-attempt.json").exists():
+            board = config["mainboard_mac"] + kit.get("incremental_stage", {}).get("card_id", "")
+            ReportSet(report_base(args, kit), board, job).publish(
+                bench_process.read(origin / "publication-attempt.json"),
+                {path: output / f"report-{i:02d}" / PurePosixPath(path).name
+                 for i, path in enumerate(job["results"])})
+        reports.publish(output / "import-summary.json", {
+            "job_sha256": args.sha256, "attempt": attempt["token"], "run": run,
+            "run_exit": code, "workload": witness["outcome"], "reports_accepted": accepted,
+            "passed": passed, "results": results, "sd_cleanup": "not-performed",
+        })
+        print(f"{run} {attempt['token']}: workload={witness['outcome']}, "
+              f"reports={'accepted' if accepted else 'rejected'}; {output / 'import-summary.json'}")
+        return 0 if passed else 1
+
+
+def stage_reuse(args, kit, owner, binding):
+    source = args.reuse_stage
+    if (source.resolve() == args.out.resolve() or not source.is_absolute()
+            or not (source / "stage/report-stage.json").is_file()):
+        raise ValueError("Reuse requires the absolute evidence root of an earlier stage")
+    original = argparse.Namespace(**vars(args))
+    original.out, original.reuse_stage = source, None
+    verify_bound_phase(original, "stage", owner, binding, code=0)
+    stage = bench_process.read(source / "stage/report-stage.json")
+    if stage["binding"] != binding or stage["reused_from"] is not None:
+        raise RuntimeError("Reuse must refer to the original matching upload receipts")
+    payloads = {path: item for job in fixture_runs(kit).values() for path, item in fixture_inputs(job).items()}
+    for number, (path, item) in enumerate(payloads.items()):
+        prefix = source / f"stage/stage-file-{number:02d}"
+        receipt = bench_process.read(prefix.with_suffix(".receipt.json"))
+        if kit.get("transfer") == "uart" and receipt["result"].get("payload_carrier") != (
+                "uart" if item["bytes"] else "empty-control"):
+            raise RuntimeError(f"Original upload did not prove the UART carrier for {path}")
+        if (receipt["target"] != path or receipt["result"]["size"] != item["bytes"]
+                or receipt["result"]["bytes"] != item["bytes"] or receipt["result"]["error"] != 0
+                or reports.digest(prefix.with_suffix(".bin")) != item["sha256"]):
+            raise RuntimeError(f"No matching completed upload and host input for {path}")
+    return {"source": str(source), "fence": stage["fence"]}
 
 
 def recovery_history(args, kit, failed, owner, binding):
@@ -1269,6 +1717,11 @@ def recovery_history(args, kit, failed, owner, binding):
         expected.add(phase)
 
     for prior in order[:order.index(planned)]:
+        if "report_lifecycle" in kit and prior in fixture_runs(kit):
+            expected.update(verify_report_run(args, prior, owner, binding, successful=True))
+            expected.add(prior)
+            completed.append(prior)
+            continue
         if prior in ("install-mainboard", "install-p4"):
             retry = prior.replace("install-", "retry-")
             if (args.out / retry).exists():
@@ -1279,12 +1732,8 @@ def recovery_history(args, kit, failed, owner, binding):
     if failed != planned:
         verify(planned, fault=True)
     verify(failed, fault=True)
-    # A failed flash that reached an intent or a readback needs reconciliation.
-    if failed.startswith(("install-", "retry-", "restore-")) and any(
-            (args.out / failed / name).exists() for name in
-            ("write-intent.json", "write-dispatched.json", "dispatch-flash.json",
-             "write-verified.json", "independent-verification.json")):
-        raise RuntimeError("The failed firmware phase has write evidence and needs reconciliation")
+    if "report_lifecycle" in kit and failed in fixture_runs(kit):
+        expected.update(verify_report_run(args, failed, owner, binding, successful=False))
     known = set(order) | {"retry-mainboard", "retry-p4"}
     for folder in args.out.iterdir():
         if folder.name not in expected and (folder.name in known or folder.name.startswith("recover-after-")
@@ -1306,6 +1755,10 @@ def main():
     parser.add_argument("--defer-results", action="store_true",
                         help="For this named run, prove MOS return and leave the reports on card")
     parser.add_argument("--operator", help="The chat holding the open slot")
+    parser.add_argument("--reuse-stage", type=Path, help="Original upload evidence root for a lifecycle job")
+    parser.add_argument("--import-reports", type=Path, metavar="PC_COPY_DIR",
+                        help="Validate local PC-copied reports with import-run-ID-NN")
+    parser.add_argument("--discard-report", metavar="ATTEMPT", help="Discard the named attempt’s sole SD reports on rerun")
     parser.add_argument("phase")
     args = parser.parse_args()
     raw = args.job.read_bytes()
@@ -1313,10 +1766,27 @@ def main():
         raise ValueError("Job manifest differs from the named hash")
     kit = json.loads(raw)
     phase = args.phase.removeprefix("worker-")
+    config = bench_process.read(args.config) if args.config else None
+    import_phase = re.fullmatch(rf"import-({ATTEMPT_PHASE})-(0[1-9]|[1-9][0-9])", args.phase)
+    if import_phase or args.import_reports:
+        if not (import_phase and args.import_reports and args.config and args.out) or args.defer_results:
+            parser.error("PC report import needs --import-reports, --config, --out and import-run-ID-NN")
+        reports.validate(kit, pinned)
+        for job in kit["fixtures"]:
+            validate_targets(fixture_inputs(job), fixture_results(job))
+            for path in job["results"]:
+                sd_path(path, (job["cwd"],))
+        return import_reports(args, args.phase, import_phase[1], kit, config)
     order = []
     if phase != "verify-mos":
         require_commissioned_policy(kit)
-        order = preflight(kit)
+        if phase == "return-production":
+            ota = olimex_vdp_ota.spec_for(kit)
+            if not ota or set(kit["firmware"]) != {"mainboard"}:
+                parser.error("Standalone production return requires a mainboard-only FLASH packet")
+            olimex_vdp_ota.validate(ota, pinned, production_return=True)
+        else:
+            order = preflight(kit)
     if args.offboard_stage and "incremental_stage" in kit:
         parser.error("Import offboard changes to the project receipt before running incremental staging")
     offboard = offboard_proof(kit, args.sha256, args.offboard_stage) if args.offboard_stage else None
@@ -1333,13 +1803,23 @@ def main():
         if ota or "emos" in kit["firmware"]:
             commissioned_sd_tool(olimex_vdp_ota.FLASH_PATH, olimex_vdp_ota.FLASH_SHA)
         if ota:
-            for selection in ("candidate", "restore"):
+            for selection in (("restore",) if phase == "return-production" else ("candidate", "restore")):
                 if path := olimex_vdp_ota.cached_app(ota, selection):
                     olimex_vdp_ota.require_cache_receipt(path, ota[f"{selection}_app"])
-    config = bench_process.read(args.config) if args.config else None
     if config is not None and phase != "verify-mos":
         runtime_preflight(kit, config)
+    if args.defer_results and "report_lifecycle" in kit and (kit["report_lifecycle"]["mode"] != "token-v1"
+                               or arm_phase(phase) not in fixture_runs(kit)):
+        parser.error("--defer-results requires a named token-v1 report run")
     if args.phase == "preflight":
+        if config and (pending := bench_process.read(config["inventory"]).get("pending_operation")):
+            role = pending.get("component")
+            if role in {INVENTORY[c][0] for c in kit["firmware"]}:
+                replaceable_pending({"pending_operation": pending}, role)
+                print(f"Next write to {role} supersedes the joined intent. "
+                      "For a mainboard production return use return-production.", file=sys.stderr)
+            else:
+                raise RuntimeError(f"Pending {role} is outside this job. Return that component to production first.")
         if "incremental_stage" in kit:
             inventory, desired = incremental_inventory(kit)
             print(json.dumps(incremental.plan_for(inventory.load(), desired, args.sha256), indent=2),
@@ -1348,11 +1828,17 @@ def main():
         return 0
     if not args.config or not args.out:
         parser.error("Physical phases require --config and --out")
-    job = fixture_runs(kit).get(phase) if args.defer_results else None
-    if args.defer_results and (not phase.startswith("run-") or job is None
+    job = fixture_runs(kit).get(arm_phase(phase)) if args.defer_results else None
+    if args.defer_results and (not arm_phase(phase).startswith("run-") or job is None
                                or "human_start" in kit or "listener_handoff" in job):
         parser.error("--defer-results applies to one named automated run without listener handoff")
     failed = phase.removeprefix("recover-after-") if phase.startswith("recover-after-") else None
+    managed = "report_lifecycle" in kit
+    resume = re.fullmatch(rf"resume-({ATTEMPT_PHASE})-([0-9]{{2}})", phase) if managed else None
+    if args.reuse_stage and not managed:
+        parser.error("Stage reuse requires opt-in report lifecycle")
+    rerun = phase != arm_phase(phase)
+    collecting = re.fullmatch(rf"collect-({ATTEMPT_PHASE})-[0-9]{{2}}", phase)
     selected = failed or phase
     order = (["verify-mos"] if phase == "verify-mos" else
              phases(kit, enter_cwd=selected == "enter-cwd" or (args.out / "enter-cwd").is_dir()))
@@ -1360,7 +1846,19 @@ def main():
     ota = olimex_vdp_ota.spec_for(kit)
     if ota and retry_phase:
         parser.error("Agon Flash firmware writes cannot be retried by the runner")
-    planned = selected.replace("retry-", "install-", 1) if retry_phase else selected
+    planned = arm_phase(resume[1]) if resume else selected.replace("retry-", "install-", 1) if retry_phase else selected
+    if collecting and not managed:
+        planned = arm_phase(collecting[1])
+    if rerun:
+        planned = arm_phase(phase)
+    proof_phase = {"verify-candidate": "install-mainboard", "verify-restore": "restore-mainboard"}.get(phase)
+    if proof_phase and ota:
+        planned = proof_phase
+    if phase == "return-production":
+        if not ota or set(kit["firmware"]) != {"mainboard"}:
+            parser.error("Standalone production return requires a mainboard-only FLASH packet")
+        olimex_vdp_ota.production_path(ota["restore_app"])
+        order = [phase]
     if planned not in order:
         parser.error("The selected phase is absent from this job")
     if args.phase != phase:
@@ -1380,10 +1878,53 @@ def main():
         bench = Bench(config, kit, folder)
         bench.job_sha256 = args.sha256
         bench.offboard = offboard
+        owner = supervisor["owner"]
+        bench.operator = owner
+        bench.report_base = report_base(args, kit)
+        bench.discard = args.discard_report
+        if collecting and not managed:
+            report_phase = collecting[1]
+            verify_bound_phase(args, report_phase, owner, binding)
+            bench.perform(phase, collect=(args.out / report_phase, fixture_runs(kit)[planned]))
+            return 0
+        if managed:
+            if supervisor["lease"] != f"chat:{owner}" or supervisor["phase"] != phase:
+                raise RuntimeError("Report phase lacks its original operator binding")
+            bench.reports = reports.Lifecycle(bench, owner, binding, agon_boot=lambda: status(bench.url)["boot"])
+            bench.reports.custody()
+            if resume:
+                record = report_resume(args, phase, resume[1], order, kit, owner, binding)
+                bench.perform(phase, resume_reports=record)
+                return 0
+            if args.reuse_stage and phase == "stage":
+                bench.reuse_stage = stage_reuse(args, kit, owner, binding)
+        if rerun:
+            for previous in args.out.iterdir():
+                if previous == folder or not (previous / "supervisor-started.json").exists():
+                    continue
+                if previous.name in fixture_runs(kit) or previous.name.startswith("attempt-run-"):
+                    verify_bound_phase(args, previous.name, owner, binding)
+        if proof_phase:
+            verify_bound_phase(args, proof_phase, owner, binding, code=1)
+            bench.perform(phase)
+            return 0
         if failed:
-            bench.perform(phase, recovery=(args, failed, supervisor["owner"], binding))
+            bench.perform(phase, recovery=(args, failed, owner, binding))
             return 0
         for prior in order[:order.index(planned)]:
+            if rerun and prior in fixture_runs(kit):
+                continue
+            if managed and prior in fixture_runs(kit):
+                verify_report_run(args, prior, owner, binding, successful=True)
+                continue
+            if managed and prior == "stage":
+                verify_bound_phase(args, prior, owner, binding, code=0)
+                continue
+            verified = {"install-mainboard": "verify-candidate", "restore-mainboard": "verify-restore"}.get(prior)
+            if ota and verified and (args.out / verified).is_dir():
+                verify_bound_phase(args, prior, owner, binding, code=1)
+                verify_bound_phase(args, verified, owner, binding, code=0)
+                continue
             if not ota and prior in ("install-mainboard", "install-p4"):
                 retry = prior.replace("install-", "retry-", 1)
                 if (args.out / retry).exists():
@@ -1404,19 +1945,32 @@ def main():
         if retry_phase:
             bench_process.verify_child(args.out / planned, child_argv(args, planned),
                                        expected_returncode=1)
-        bench.perform(phase, defer_results=args.defer_results)
+        if args.defer_results:
+            bench.perform(planned if rerun else phase, defer_results=True)
+        else:
+            bench.perform(planned if rerun else phase)
         return 0
     if not args.operator:
         parser.error("Physical phases require --operator from the opened chat slot")
+    if resume and phase != f"resume-{resume[1]}-{len(report_resume_names(args, resume[1])) + 1:02d}":
+        parser.error("Use the next numbered report resume")
     print(f"Operator {args.operator} starting {phase} under its existing slot", flush=True)
     bounds = {"stage": 90 if offboard else stage_seconds(kit), "enter-cwd": 90,
-              "install-mainboard": 550, "restore-mainboard": 550, "retry-mainboard": 550,
+              "install-mainboard": 750, "restore-mainboard": 750, "retry-mainboard": 550,
               "install-p4": 650, "restore-p4": 650, "retry-p4": 760, "handback": 90, "verify-mos": 90}
+    bounds.update({"return-production": 840, "verify-candidate": 390, "verify-restore": 390})
+    if collecting:
+        bounds[phase] = 150 + 330 * len(fixture_runs(kit)[planned]["results"])
     if failed:
         bounds[phase] = 90 + sum(bounds.get(f"restore-{c}", 480) for c in kit["firmware"])
     job = None if phase == "verify-mos" else fixture_runs(kit).get(phase)
+    if rerun:
+        job = fixture_runs(kit)[planned]
     seconds = (job["seconds"] + job.get("uart_end", {}).get("seconds", 0) + 210
                if job is not None else bounds.get(phase, 480))
+    if managed and (job is not None or resume) and not args.defer_results:
+        count = len(fixture_runs(kit)[planned]["results"])
+        seconds = (job["seconds"] if job is not None else 0) + 150 + count * 690
     return bench_process.run(child_argv(args, phase, defer_results=args.defer_results), args.out / phase,
                              seconds, owner=args.operator,
                              lease=f"chat:{args.operator}", phase=phase,

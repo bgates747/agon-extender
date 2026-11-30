@@ -110,6 +110,10 @@ expected output.
 
 ## Prepare a paired job with dynamic results
 
+For offline preparation of a pilot that uses reusable SD output paths, see the
+[attempt-bound report contract](REPORT-LIFECYCLE.md). Existing packets continue
+to use the ordinary result flow below.
+
 For a schema 3 job with several arms, replace the single `fixture` object
 with an ordered `fixtures` array. Give each entry a distinct `id` such as
 `full` or `ground` and an absolute `cwd` under `/test`. Keep the program,
@@ -245,11 +249,9 @@ For a mainboard-only FLASH job, set these fields under `firmware.mainboard`.
 | `method` | `agon-flash` |
 | `candidate_app`, `restore_app` | Raw ESP32 applications, each with `path`, `bytes` and `sha256` |
 | `partition_table` | Commissioned raw partition table with `path`, `bytes` and `sha256` |
-| `candidate_slot`, `restore_slot` | Distinct integers, 0 and 1, in the required order |
+| `candidate_slot`, `restore_slot` | Omit both (or use two nulls) to verify the actual selected slot. A slot-specific experiment can pin distinct integers 0 and 1. |
 
-Use the normal runner preflight and configuration. Include evidence from
-checkout that the currently selected production app matches `restore_slot`
-and `restore_app`. Use the [current restore pins](README.md#production-restore-images).
+Use the normal preflight and [current restore pins](README.md#production-restore-images).
 Rebind any prepared packet with stale restore pins before staging and rerun
 preflight. Preserve already-frozen execution evidence. Keep both host app pins
 in the manifest. The runner
@@ -259,15 +261,23 @@ restore. Explicit offboard staging keeps the
 paths declared in its evidence. Run `install-mainboard`, the named arms in
 manifest order, `restore-mainboard` and `handback`.
 
-A newly authorized mainboard reflash does not require identifying, reading or
-backing up the old application. When a pending Agon FLASH prevents the usual
-fixed-slot entry, use `--replace-unverified-mainboard` with a verified offboard
-mainboard-only packet. Use the same option for preflight and each phase.
-Keep the existing job and staging pins. FLASH selects the alternate OTA
-slot. The runner identifies and checks the new candidate in that slot, then
-requires the pinned production app in the opposite slot at restore. Read
-the actual slots from the new verification receipts. The operator needs
-a working MOS prompt and the usual FLASH CRC, reboot and new-image checks.
+For an authorized overwrite, the Pi keeps the previous write journal, confirms
+that its worker joined, and lets FLASH write the incoming image. The rule
+applies to UART and offboard jobs. FLASH reads the SD input and reports its
+CRC before confirmation. The runner verifies the incoming image and selected
+slot afterward. The existing offboard replacement flag remains a compatibility
+spelling for automatic slot discovery.
+
+For a series, configure `report_lease_state` in the local bench config to
+identify the scheduler's current grant. Keep the same operation lock. With
+one verified candidate installed, repeat a named arm with `attempt-run-ID-01`
+and a fresh suffix on each repeat. To change the guest or fixture manifest,
+use a fresh evidence root, the project's existing `incremental_stage` receipt,
+and the same held reservation. Stage the changed inputs. The install phase
+records `reused-install.json` when the board, grant, companions, selected
+slot and installed-image receipt agree. No programmer connection or FLASH
+write occurs on that path. Finish the series with one production restore.
+Use `return-production` to close a mainboard-only series after a failed arm.
 
 For a stock FLASH leg, the Pi uses the commissioned FLASH v1.9 identity and
 checks its SD metadata.
@@ -305,7 +315,7 @@ The tested packet used `flashproof.runtime: ["candidate"]`,
 `flashproof.compact_rollback: true`. Run `stage`, `install-p4`,
 `install-mainboard`, the named fixture phases, `restore-mainboard`,
 `restore-p4`, and `handback`. Preflight prints this order. Bind the
-candidate and restore slots to the actual production handoff.
+candidate and restore slots only if the experiment requires fixed destinations.
 
 1. The Pi installs the controlled candidate using stock FLASH and checks
    the running image and slot through the MOSlet and P4 relay after boot.
@@ -338,8 +348,7 @@ installed FLASH v1.9 utility pin. The
 operator binds these receipts after Smith confirms the verified card is back
 in the bench.
 
-The standard stage phase admits this proof and the existing verified
-production entry. It sends no files. FLASH and its independent USB
+The standard stage phase admits the offboard file receipt and records the companion identities. It sends no files. FLASH and its independent USB
 verification follow the ordinary sequence. Each arm must print its normal
 completion line and return to a fresh command-correlated MOS prompt. Capture
 those witnesses and retain the reports on card for later authorized physical

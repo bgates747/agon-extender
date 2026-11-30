@@ -271,10 +271,9 @@ class Recovery(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not joined"):
             self.run_recovery()
 
-    def test_wrong_component_receipt(self):
+    def test_outgoing_receipt_is_irrelevant_to_authorized_restore(self):
         self.inventory["native_vdp"]["verification_receipt"] = "unrelated-operation"
-        with self.assertRaisesRegex(RuntimeError, "does not bind"):
-            self.run_recovery()
+        self.run_recovery()
 
     def test_live_worker(self):
         with patch("bench_process.members", return_value=[{"pid": 42}]):

@@ -78,7 +78,7 @@ def verify_write_log(log, offset, size):
         raise RuntimeError("P4 writer did not verify the exact application extent")
 
 
-def replace(bench, spec, image, table, before_boot, begin, *, required_entry=None):
+def replace(bench, spec, image, table, before_boot, begin):
     from esptool import __version__
 
     if __version__ != "5.1.0":
@@ -92,9 +92,6 @@ def replace(bench, spec, image, table, before_boot, begin, *, required_entry=Non
     write = out / "write.bin"
     verified = out / "write-verified.json"
     write.write_bytes(image)
-    if required_entry is not None and len(required_entry) != len(image):
-        raise ValueError("P4 entry verification must cover the entire write extent")
-
     # The same hold, stock CLI flags and pad-release boundary as NET-009.
     # Keep the mainboard held while the P4 GPIO boot pads may be driven.
     with hold_agon(bench):
@@ -104,11 +101,6 @@ def replace(bench, spec, image, table, before_boot, begin, *, required_entry=Non
         if partition.read_bytes()[:len(table)] != table:
             raise RuntimeError("P4 partition table differs from the pinned layout")
         check_app0(selector.read_bytes())
-        if required_entry is not None:
-            entry = out / "expected-entry.bin"
-            entry.write_bytes(required_entry)
-            # Without --diff, esptool's verify-flash reads only the target's digest.
-            stock(out, "entry", port, "no-reset", "verify-flash", "0x20000", entry)
         begin()
         record(out / "write-intent.json", {"offset": 0x20000, "bytes": len(image)})
         stock(out, "write", port, "no-reset", "write-flash", "--flash-mode", "keep",

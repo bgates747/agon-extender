@@ -119,15 +119,13 @@ def check_app0(selector):
 
 
 def flash_application(component, port, mac, specification, image, table,
-                      out, begin, *, required_entry=None):
+                      out, begin):
     if component != "mainboard":
         raise ValueError("The standalone USB writer supports only the classic ESP32 mainboard")
     check_extent(component, specification, image)
     path = Path(out)
     (path / "write.bin").write_bytes(image)
     (path / "expected-partition-table.bin").write_bytes(table)
-    if required_entry is not None:
-        (path / "expected-entry.bin").write_bytes(required_entry)
     begin()
     # Keep one serial handle across ROM entry, stub setup, write and readback.
     argv = [sys.executable, "-u", str(Path(__file__).resolve()), component,
@@ -151,15 +149,6 @@ def session_operations(esp, write_flash, component, path):
     size = frozen.stat().st_size
     if not 0 < size <= capacity or size % 4096:
         raise ValueError("Unsafe application write extent")
-    expected = path / "expected-entry.bin"
-    if expected.is_file():
-        data = expected.read_bytes()
-        if len(data) != size:
-            raise ValueError("Entry verification must cover the write extent")
-        entry = esp.read_flash(offset, size)
-        (path / "entry-readback.bin").write_bytes(entry)
-        if entry != data:
-            raise RuntimeError("Existing firmware differs from the production entry image")
     record(path / "write-intent.json", {"offset": offset, "bytes": size})
     write_flash(esp, offset, frozen)
     (path / "readback.bin").write_bytes(esp.read_flash(offset, size))
