@@ -222,3 +222,66 @@ active listener byte for byte on the Pi. The production handback passed.
 
 The investigation is offline. The released images and bench remain available
 to operators. Implementation of a different receiver is outside this audit.
+
+### ROM audit results
+
+Compared the raw Eirene images identified by production v0.3.0 and v0.4.0.
+Their padded ROM SHA-256 values begin with `9b90b5d9` and `2b25df28`.
+The linker placed both text sections at 0x220. Text grew by 805 bytes,
+from 117,829 to 118,634. Read-only data (10,747 bytes) and initialized
+data (802 bytes) had identical sizes. The raw images grew from 129,922 to
+130,727 bytes. Static BSS grew by 14 bytes. There is no unexplained ROM delta.
+
+| Linked function or group | v0.3.0 bytes | v0.4.0 bytes | Added ROM bytes |
+| --- | ---: | ---: | ---: |
+| SD packet receiver, including inlined fragment assembly | 132 | 651 | 519 |
+| SD gateway, including registration and slot borrowing | 1,699 | 1,899 | 200 |
+| Slot revocation helper | 0 | 55 | 55 |
+| MOSlet context query | 0 | 14 | 14 |
+| UART1 keyboard IRQ completion, including RTS hold | 17 | 30 | 13 |
+| SD link reset | 50 | 54 | 4 |
+| **Total growth** | | | **805** |
+
+The two SD entry points account for 719 bytes (89.3%) of growth. The
+object-level cross-check gives +778 for emos_sdlink.o, +14 for emos.o and
++13 for uart.o. ROM padding, the two payload buffers and the SD filesystem
+account for zero bytes of the increase. Reproduce with the release maps and
+`ez80-none-elf-nm -nS mos.elf`; use `ez80-none-elf-objdump -d mos.elf`
+to inspect the following addresses in the v0.4.0 build.
+
+**First optimization to prototype.** Keep the transport wire format and
+change how EMOS computes the current slot address. The eZ80 compiler emits
+a multiply-helper call for `slot * 540` inside the interrupt at 0x19e9f.
+The address calculation from 0x19e8b to 0x19eac occupies 33 bytes.
+Select the base or base-plus-540 directly and compare the linked output.
+The multiply helper is shared; only the call site counts toward savings.
+
+**Foreground relocation.** The release already verifies the logical record
+in the MOSlet's service_request. The IRQ also classifies the version and
+WRITE opcode before publishing. The compiled span 0x19f3d–0x19f5e
+(exclusive end) is 33 bytes, including register housekeeping. Move this
+classification to the MOSlet only with an explicit fragment-channel check:
+the generic service dispatcher also accepts control commands. A forged
+fragmented control record must never reach that dispatcher. Consume and
+release rejected slots so a malformed record cannot leave RTS paused.
+The two 33-byte spans are opportunities, not 66 bytes of proven savings.
+
+**Larger change if needed.** Today a fragment has a sequence index but no
+explicit final-fragment flag. EMOS reads the inner record length to decide
+when a slot is ready, including for a short final file block. An explicit
+end flag negotiated between P4 and the listener would let EMOS publish the
+observed length and let foreground code alone compare it with the header.
+The compiled range 0x19ed5–0x19f3d is 104 bytes including shared exit,
+bounds and publication branches. Gross span size overstates recoverable ROM.
+EMOS must still cap writes at 540 bytes, enforce sequence/slot ownership,
+hold RTS when both slots are occupied, and revoke registration before
+MOSlet memory is reused. Moving all reception to foreground would stall it
+while FatFs writes. The current MOSlet has only 119 bytes of estimated
+stack margin; adding a callback on the interrupted stack needs a new bound.
+
+Test the first two ideas separately against the same linked image. Require
+unchanged acknowledged-mode compatibility, a partial last block, dropped or
+reordered fragments, rejection of fragmented control, both slots full, RTS
+resume, reset/exit while paused, and filesystem failure propagation. Compare
+ROM and peak stack before any proposed hardware comparison with the two
+release payloads. No replacement image was built or deployed for this audit.

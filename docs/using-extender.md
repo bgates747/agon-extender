@@ -54,7 +54,7 @@ unreliable reset admission; use the verified Legacy/ExCom pair for ordinary
 operation. Ordinary production instructions must not assume ExExt support. The [architecture](architecture.md) owns the
 full mode/API distinction.
 
-Olimex v0.3.0 serves nonempty file payloads in both directions over PARLIO.
+Olimex v0.4.0 uses P4-staged UART for bench SD transfers. Uploads stream negotiated 512-byte blocks with RTS/CTS.
 Use the [production SD guide](mainboard-sd.md) and obtain a slot before
 accessing the shared bench.
 
