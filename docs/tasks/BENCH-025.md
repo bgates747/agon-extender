@@ -365,6 +365,30 @@ schedule zero payload bytes. Stop for review before implementation.
   Offline qualification passed 197 tests. The retained app1 VDPlet, EMOS
   and P4 receipts each qualified against the current production pins.
 
+- **BENCH-025-014 — Separate FLASH image selection from SD staging.**
+  Use the explicit candidate and restore image pins to select FLASH inputs.
+  Match each pin's exact bytes and SHA-256 against the published SD firmware
+  inventory. For a provisioned image, use its registered card path on both
+  UART and offboard jobs. Include only unprovisioned firmware in the SD
+  staging payload. Reject an attempt to copy published firmware as a
+  fixture input or as part of an offboard payload, and name the registered
+  path in the error. Keep the existing installed-image check independent.
+  If the selected image and required slot already match a current verified
+  receipt, skip the write and checksum. Otherwise FLASH uses the registered
+  or newly staged image as appropriate. Verify both selections, mixed
+  custom and published packets, duplicate refusal, and receipt matching
+  offline. A variant such as stock Bistromathics only qualifies for SD
+  reuse after its provisioning receipt is published.
+  Smith clarified that routine reuse is decided from host bookkeeping.
+  Staging must not inspect, hash or retrieve a published firmware file on
+  the card to re-establish its identity. Retain FLASH's ordinary CRC when
+  a write is needed.
+  Candidate `ce9ed3fe` passed 199 offline tests. A separate preflight with
+  the retained VDPlet v0.1.4-alpha release pins put both firmware selections
+  in `firmware_on_card` and produced a fixture-only payload. A duplicate
+  firmware input was rejected with its registered path. The shared checkout
+  stayed pinned during the active Nurples reservation.
+
 ## Implementation freeze
 
 Smith approved items 007–012 for implementation and offline testing. The
