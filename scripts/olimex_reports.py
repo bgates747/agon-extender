@@ -14,6 +14,7 @@ import tempfile
 import time
 
 import bench_process as process
+from olimex_scheduler_state import lease
 from sdcard import Client, RemoteError
 from sdcard_staged import Client as StagedClient, QUOTA
 
@@ -84,18 +85,6 @@ def run_digest(path, count):
     if len(data) != count:
         raise RuntimeError("Original RUN transcript is truncated")
     return sha256(data).hexdigest()
-
-
-def lease(path, owner):
-    with Path(path).open("rb") as stream:
-        data = stream.read()
-        opened = os.fstat(stream.fileno())
-    current = Path(path).stat()
-    stamp = [current.st_dev, current.st_ino, current.st_mtime_ns, current.st_ctime_ns]
-    if (stamp != [opened.st_dev, opened.st_ino, opened.st_mtime_ns, opened.st_ctime_ns]
-            or json.loads(data)["active"] != owner):
-        raise RuntimeError("Olimex scheduler custody differs from the operator")
-    return {"owner": owner, "file": stamp, "sha256": sha256(data).hexdigest()}
 
 
 def stat_file(client, path):

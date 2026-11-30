@@ -21,6 +21,7 @@
 /scripts/olimex_cli.py
 /scripts/olimex_publication.py
 /scripts/olimex_reports.py
+/scripts/olimex_scheduler_state.py
 /scripts/olimex_flash.py
 /scripts/olimex_firmware_status.py
 /scripts/olimex_firmware_publish.py

@@ -13,8 +13,10 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import bench_process as process
 import olimex_batch as batch
+import olimex_scheduler_state as scheduler
 
 OPERATOR = "12345678-1234-1234-1234-123456789abc"
+OTHER = "789abcde-1234-1234-1234-123456789abc"
 FIXTURE = ("stage", "install-mainboard", "run-fuji", "run-rally", "restore-mainboard", "handback")
 CHECKOUT = str(batch.bench.ROOT)
 
@@ -37,17 +39,25 @@ class BatchTest(unittest.TestCase):
                        ("inventory", "reset_config", "report_lease_state")}
         self.args.config.write_text(json.dumps(self.config))
         Path(self.config["reset_config"]).write_text("{}")
-        Path(self.config["report_lease_state"]).write_text(json.dumps({"active": OPERATOR}))
+        self.scheduler = Path(self.config["report_lease_state"])
+        self.scheduler.write_text(json.dumps({"active": None, "waiting": []}))
+        self.publish_scheduler(OPERATOR)
         self.installed("production", 1)
         self.phases = []
         self.sends = []
         self.fault = None
         self.send_fault = None
         self.use_close_worker = False
+        self.scheduler_change = None
         self.real_run = subprocess.run
         control = patch.object(batch.subprocess, "run", side_effect=self.dispatch)
         control.start()
         self.addCleanup(control.stop)
+
+    def publish_scheduler(self, active, *waiting, new_grant=False):
+        _, _, digest = scheduler.snapshot(self.scheduler)
+        return scheduler.publish(self.scheduler, digest, {"active": active, "waiting": list(waiting)},
+                                 new_grant=new_grant)
 
     def installed(self, version, slot):
         Path(self.config["inventory"]).write_text(json.dumps({
@@ -119,6 +129,8 @@ class BatchTest(unittest.TestCase):
             path.write_text(json.dumps({**process.read(path), "group_terminal": False}))
         if self.fault == (phase, "receipt"):
             (folder / "complete.json").unlink()
+        if self.scheduler_change and self.scheduler_change[0] == phase:
+            self.scheduler_change[1]()
         return subprocess.CompletedProcess(argv, result)
 
     def at(self, index, name):
@@ -157,7 +169,7 @@ class BatchTest(unittest.TestCase):
         self.pause("handback", index=5)
         self.assertEqual(self.phases, [*FIXTURE[:3], "attempt-run-fuji-01", *FIXTURE[-2:]])
         self.assertEqual(len(self.sends), 5)
-        self.assertEqual(Path(self.config["report_lease_state"]).read_text(), json.dumps({"active": OPERATOR}))
+        self.assertEqual(process.read(self.scheduler)["active"], OPERATOR)
 
     def test_restore_and_handback_as_selected_boundaries(self):
         self.pause("restore-mainboard")
@@ -260,11 +272,69 @@ class BatchTest(unittest.TestCase):
 
     def test_changed_custody_rejects_same_operator_after_new_grant(self):
         self.pause("stage")
-        grant = Path(self.config["report_lease_state"])
-        grant.write_text(json.dumps({"active": OPERATOR, "grant": 2}))
+        first = process.read(self.scheduler)["grant_id"]
+        self.assertIsNone(self.publish_scheduler(None)["grant_id"])
+        self.assertNotEqual(first, self.publish_scheduler(OPERATOR)["grant_id"])
         with self.assertRaisesRegex(RuntimeError, "custody"):
             batch.run(self.args)
         self.assertEqual(self.phases, ["stage"])
+
+    def test_other_owner_blocks_resume_before_any_phase(self):
+        self.pause("stage")
+        self.publish_scheduler(OTHER, OPERATOR)
+        with self.assertRaisesRegex(RuntimeError, "custody"):
+            batch.run(self.args)
+        self.assertEqual(self.phases, ["stage"])
+
+    def test_queue_changes_allow_resume_and_close(self):
+        self.use_close_worker = True
+        receipt = self.pause("run-fuji")
+        grant = process.read(self.scheduler)["grant_id"]
+        updated = self.publish_scheduler(OPERATOR, OTHER)
+        self.assertEqual(updated["grant_id"], grant)
+        self.args.phase = ["attempt-run-fuji-01"]
+        self.pause("attempt-run-fuji-01", index=2)
+        self.assertEqual(self.publish_scheduler(OPERATOR)["grant_id"], grant)
+        self.args.phase = self.args.pause_after = None
+        self.args.close_series = True
+        self.assertEqual(batch.run(self.args), 0)
+        self.assertEqual(self.phases, [*FIXTURE[:3], "attempt-run-fuji-01", *FIXTURE[-2:]])
+        self.assertEqual(process.read(self.at(1, "pause.json")), receipt)
+
+    def test_queue_edit_during_phase_preserves_the_next_boundary(self):
+        self.scheduler_change = ("stage", lambda: self.publish_scheduler(OPERATOR, OTHER))
+        self.assertEqual(self.pause("install-mainboard")["completed"], list(FIXTURE[:2]))
+
+    def test_fresh_grant_during_phase_blocks_the_next_dispatch(self):
+        self.scheduler_change = ("stage", lambda: self.publish_scheduler(OPERATOR, new_grant=True))
+        self.args.pause_after = "install-mainboard"
+        self.assertEqual(batch.run(self.args), 1)
+        self.assertEqual(self.phases, ["stage"])
+        self.assertIn("Scheduler custody", process.read(self.at(1, "terminal.json"))["reason"])
+
+    def test_legacy_scheduler_keeps_ordinary_launch_but_refuses_a_pause(self):
+        self.scheduler.write_text(json.dumps({"active": OPERATOR, "waiting": []}))
+        self.args.pause_after = "stage"
+        with self.assertRaisesRegex(RuntimeError, "require a scheduler-issued grant"):
+            batch.run(self.args)
+        self.assertEqual(self.phases, [])
+        self.args.pause_after = None
+        self.assertEqual(batch.run(self.args), 0)
+        self.assertEqual(self.phases, list(FIXTURE))
+
+    def test_missing_grant_blocks_an_existing_pause_before_dispatch(self):
+        self.pause("stage")
+        self.scheduler.write_text(json.dumps({"active": OPERATOR, "waiting": [OTHER]}))
+        with self.assertRaisesRegex(RuntimeError, "require a scheduler-issued grant"):
+            batch.run(self.args)
+        self.assertEqual(self.phases, ["stage"])
+
+    def test_scheduler_publisher_rejects_a_stale_snapshot(self):
+        _, _, stale = scheduler.snapshot(self.scheduler)
+        live = self.publish_scheduler(OPERATOR, OTHER)
+        with self.assertRaisesRegex(RuntimeError, "snapshot changed"):
+            scheduler.publish(self.scheduler, stale, {"active": None, "waiting": []})
+        self.assertEqual(process.read(self.scheduler), live)
 
     def test_changed_firmware_rejects_resume(self):
         self.pause("install-mainboard")

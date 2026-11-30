@@ -55,6 +55,31 @@ estimated duration, and job authorization in the operator's chat.
 | 3. Open the slot | Scheduler | When the bench is free, mark the head of the FIFO active and send that chat “Your Olimex slot is open.” This gives the operator exclusive custody. |
 | 4. Check in | Operator | “I’m done with my testing. You may release my reservation now.” On receipt from the active operator’s chat, the scheduler closes the slot and wakes the head of the FIFO if there is one. |
 
+### Keep the active reservation stable across FIFO edits
+
+With a commissioned runner that supports pause and resume, the scheduler
+publishes a `grant_id` with each active reservation. That ID stays fixed
+when the waiting list changes. Releasing a reservation clears its ID,
+and opening a new one assigns a fresh ID even if the same operator returns.
+
+For each state update, the scheduler reads the authoritative FIFO snapshot
+and computes its SHA-256 on the host. Prepare the next JSON from that exact
+snapshot, retaining unrelated scheduler fields and omitting `grant_id`.
+Use the publisher to check the input digest and replace the state atomically.
+A stale digest requires reading the current state and preparing the update
+again. The publisher assigns or preserves the grant ID.
+
+```bash
+.venv/bin/python scripts/olimex_scheduler_state.py \
+  --state "$FIFO" --expected-sha256 "$SNAPSHOT_SHA256" < "$NEXT_STATE_JSON"
+```
+
+Use `--new-grant` only for an actual new reservation that immediately
+replaces an existing grant to the same operator. When commissioning the
+publisher, switch the scheduler's state writes together and begin with the
+next real slot opening. An earlier pause from a FIFO without grant IDs
+continues to require manual reconciliation under the ordinary bench procedure.
+
 ### Check the commissioned operator files and Pi sender
 
 Every Pi operator uses the maintained `pi_chat.py` sender for reservation,

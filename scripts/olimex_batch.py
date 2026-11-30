@@ -63,8 +63,10 @@ def context_for(args, kit, config):
     binding = bench.operation_binding(args, config, offboard=offboard)
     revision = subprocess.check_output(["git", "-C", str(bench.ROOT), "rev-parse", "HEAD"],
                                        text=True).strip()
+    supervised = getattr(args, "pause_after", None) is not None or args.resume_from is not None
     return {"operator": args.operator,
-            "lease": bench.reports.lease(config["report_lease_state"], args.operator),
+            "lease": bench.reports.lease(config["report_lease_state"], args.operator,
+                                        require_grant=supervised),
             "revision": revision, "manifest_sha256": args.sha256, "binding": binding,
             "worker_inputs": bench.child_argv(args, "stage")[:-1]}
 

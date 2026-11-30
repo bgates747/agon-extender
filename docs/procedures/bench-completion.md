@@ -105,9 +105,10 @@ an unknown outcome as unresolved and reconcile it before any replay or release.
 Use the commissioned `scripts/olimex_batch.py` on Pi5 for a supervised batch.
 It calls the standard phase runner and uses the same authorized Pi chat
 sender. Supply the job, manifest SHA-256, local bench config, evidence root
-and owning operator. The config's `report_lease_state` identifies the live
-scheduler grant. Use absolute paths and keep the same checkout and evidence
-root across the series.
+and owning operator. The config's `report_lease_state` points to the live
+scheduler state. Pause and resume require its scheduler-issued `grant_id`.
+Use absolute paths and keep the same checkout and evidence root across
+the series.
 
 ```bash
 BATCH_ARGS=(--job "$JOB" --sha256 "$JOB_SHA256" --config "$BENCH_CONFIG"
@@ -154,7 +155,9 @@ SELECTION=(--resume-from "$RUN_EVIDENCE/batch/0001/pause.json"
 
 Run preflight and launch the service again with a fresh unit name. Continuation
 checks the same scheduler grant, configuration, firmware inventory and
-joined receipts. It runs only the selected next phases and reuses earlier
+joined receipts. Waiting-list edits preserve the grant. A new reservation
+blocks continuation, including a new reservation for the same chat. The
+launcher runs only the selected next phases and reuses earlier
 stage and install receipts. Without `--phase`, the new launch plans the
 remaining ordinary phases. A changed build uses the standard incremental
 staging procedure and a fresh evidence root under the held reservation. Name a

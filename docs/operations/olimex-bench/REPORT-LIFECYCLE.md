@@ -111,11 +111,11 @@ listener-handoff fixtures.
 
 Use the ordinary supervisor, startup and checkout procedure. The commissioned
 local config must name the scheduler's authoritative absolute state path as
-`report_lease_state`. The runner binds the active operator and exact snapshot
-to the job, including the underlying file revision. If the scheduler rewrites
-a snapshot without a distinct lease generation, the runner conservatively
-retains the file and requires reconciliation even if the active name is the
-same. Apply the same operation lock across stage, run, collection and cleanup.
+`report_lease_state`. With the scheduler's `grant_id` present, the runner binds
+the active operator and grant ID to the job. Queue edits preserve both.
+With a legacy scheduler snapshot, the runner binds the exact file revision
+and requires reconciliation after a rewrite. Apply the same operation lock
+across stage, run, collection and cleanup.
 
 Use a new Pi evidence root for each new attempt. For a repeat of the exact
 packet with continuous custody, firmware and both boot identities, pass
