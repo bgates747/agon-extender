@@ -61,7 +61,7 @@ classification does not grant new execution or waive human acceptance.
 
 - [ ] **[BENCH-027 — Return to production VDPlet by selecting its OTA slot](docs/tasks/BENCH-027.md)** — Investigate keeping production on app0 and test candidates on app1. Measure the time saved by selecting the preserved production image at handback. Draft for review.
 
-- [ ] **[BENCH-025 — Own fixture reports from invocation through SD cleanup](docs/tasks/BENCH-025.md)** — Two-run Nurples pilot passed and the standard runner is promoted. Item 006 remains open for the historical SD backlog inventory. Items 017 and 018 are approved for rollout at the next handoff.
+- [ ] **[BENCH-025 — Own fixture reports from invocation through SD cleanup](docs/tasks/BENCH-025.md)** — Pause, grant stability and packet versioning are commissioned at `216ab825`. Item 006 remains open for the historical SD backlog inventory.
 
 - [ ] **[BENCH-022 — Audit recent Olimex runner reliability](docs/tasks/BENCH-022.md)** — Three shared runner corrections passed offline qualification. Pending real-job qualification. USB sync investigation deferred.
 

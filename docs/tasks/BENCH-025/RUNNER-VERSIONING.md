@@ -59,5 +59,15 @@ retained P01 packet was rejected as unversioned, regenerated at that exact
 Git revision into a temporary file, and passed ordinary and batch
 preflight. A P03 production-return template with a retired fixture path
 was prepared using the existing production FLASH pins. The retained
-packets and receipts were untouched. The candidate was committed locally
-and remains unpromoted.
+packets and receipts were untouched during qualification.
+
+## Commissioned handoff
+
+After FSIM checked in, the shared checkout and curated branch advanced to
+`216ab825`. Operator readiness passed after refreshing the sparse paths.
+The shared runner rejected unversioned and contract-0 packets with exit
+status `3`. It regenerated the retained job at contract 1 and both
+ordinary and batch preflight accepted it. The scheduler adopted the
+publisher for its next real activation. The FIFO was empty at handoff.
+Local evidence is indexed by
+`agents/bench-025/runner-rollout-r01/shared-verification.json`.

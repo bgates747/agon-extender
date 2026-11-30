@@ -166,9 +166,9 @@ custody checks share that grant identity. Ordinary launches retain the
 existing exact-snapshot check when using a legacy file. A legacy file has
 no stable grant, so pause and resume require a scheduler-issued ID.
 
-The shared checkout and scheduler state stay on their existing versions
-until promotion. Rollout must switch scheduler writes to the publisher and
-introduce the grant ID on a real handoff.
+The shared checkout and guide were updated to `216ab825` after FSIM's
+check-in. The scheduler adopted the publisher and cleared the dispatch
+hold. The FIFO was empty, so grant IDs begin with the next real activation.
 
 All 233 host regression tests and all 14 workflow cases passed. The new
 tests cover queue edits across both pause/resume and live phase boundaries,

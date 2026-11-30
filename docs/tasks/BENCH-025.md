@@ -7,8 +7,8 @@ after the Pi has safely recorded it. Smith approved the plan on November 27,
 2026, with the revised D03 cleanup rule below.
 Extender owns the shared design and runner. Nurples owns its pilot fixture.
 The two-run hardware pilot passed on November 30. Historical SD backlog
-review remains open under item 006. Smith approved rollout of items 017 and
-018 at the next handoff.
+review remains open under item 006. The shared checkout commissions items
+017 and 018 at `216ab825`.
 
 ## Starting evidence
 
@@ -427,15 +427,15 @@ schedule zero payload bytes. Stop for review before implementation.
   firmware reached at that boundary while Smith decides what to run next.
   Extender owns the launcher, notification integration and bench guidance.
   The pilot proved pause, wake and repeat. It also exposed the FIFO
-  fingerprint issue. The grant ID fix passed offline and Smith approved
-  its rollout at the next handoff.
+  fingerprint issue. The grant ID fix passed offline. The scheduler
+  adopted the new publisher for the next real reservation.
 
 - **[BENCH-025-018 — Version job packets at generation](BENCH-025/RUNNER-VERSIONING.md).**
   Record the generating runner's source revision and packet contract.
   Preflight rejects unsupported versions before device work. Operators
   have standing authority to bring stale packets and project scripts into
-  compliance while retaining their reservations. Offline qualification
-  passed and Smith approved rollout at the next handoff.
+  compliance while retaining their reservations. The commissioned checkout
+  rejected stale packets and accepted a regenerated packet.
 
 ## Implementation freeze
 
