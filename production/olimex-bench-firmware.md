@@ -40,9 +40,17 @@ verification date and method, evidence run, and receipt SHA-256 in
 [current SD firmware receipts](olimex-sd-firmware.json) before using the copy
 as the standard or rollback.
 
+The runner also accepts published alternate FLASH images from this inventory,
+such as a stock Bistromathics comparison build once provisioned. Record raw
+VDP applications under `/extender/recovery/vdp/` and EMOS ROMs under
+`/extender/recovery/emos/`. A job identifies each image with its exact byte
+count and SHA-256. The Pi uses the recorded SD path for both candidate and
+restore selections. Offboard staging plans exclude published files as well.
+
 Reuse existing receipts when the card and files are unchanged. A version
-moved from standard to rollback keeps its original receipt. Subsequent checks
-use file metadata and, during FLASH itself, the utility's on-card CRC. Repeat
+moved from standard to rollback keeps its original receipt. Routine jobs
+use the published receipt to select the file and the utility's on-card CRC
+only when FLASH is needed. Repeat
 a full SD readback only for a documented reason such as a replaced card,
 lost file, or evidence of corruption. Reconcile the affected receipt first.
 For interrupted initial deployment, recover an existing verification receipt

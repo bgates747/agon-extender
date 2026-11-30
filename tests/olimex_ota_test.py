@@ -106,26 +106,21 @@ class UartOnly(TestCase):
         self.assertTrue((self.runner.out / "stage-file-00.bin").exists())
         self.assertFalse((self.runner.out / "stage-file-00.receipt.json").exists())
 
-    def test_durable_restore_is_checked_before_any_upload(self):
+    def test_published_firmware_needs_no_sd_probe_or_upload(self):
         self.runner.uart_listener = MagicMock()
         self.runner.staged_uart = MagicMock(return_value={
             "payload_carrier": "uart", "bytes": 3, "id": 1,
         })
-        cache = {"path": "/extender/recovery/vdp/production.bin", "bytes": 10, "sha256": "a" * 64}
-        previous = {"path": "/extender/recovery/vdp/previous.bin", "bytes": 9, "sha256": "b" * 64}
+        cache = {"path": "/extender/recovery/vdp/production.bin", "receipt_sha256": "a" * 64}
+        previous = {"path": "/extender/recovery/vdp/previous.bin", "receipt_sha256": "b" * 64}
         both = {"restore": cache, "candidate": previous}
+        fixture = "/test/demo/app.bin"
+        stat = MagicMock(return_value=None)
         with patch.object(bench, "Client") as client:
             client.return_value.state = {"boot": 1}
-            with self.assertRaisesRegex(RuntimeError, "Provision"):
-                self.runner.stage_uart({"/test/demo/app.bin": b"app"}, [],
-                                       lambda client, path: None, firmware_cache=both)
-            self.runner.staged_uart.assert_not_called()
-            self.runner.stage_uart({"/test/demo/app.bin": b"app"}, [],
-                                   lambda client, path: {cache["path"]: (10, 0), previous["path"]: (9, 0)}.get(path),
-                                   firmware_cache=both)
-        self.assertEqual(self.runner.staged_uart.call_args.args[1:], ("put", "/test/demo/app.bin"))
-        self.assertEqual(bench.bench_process.read(self.runner.out / "flash-restore-cache.json"), cache)
-        self.assertEqual(bench.bench_process.read(self.runner.out / "flash-candidate-cache.json"), previous)
+            self.runner.stage_uart({fixture: b"app"}, [], stat, firmware_cache=both)
+            stat.assert_called_once_with(client.return_value, fixture)
+        self.assertEqual(self.runner.staged_uart.call_args.args[1:], ("put", fixture))
 
     def test_batch_status_wraps_successful_p4_files_only(self):
         self.runner.uart_listener = MagicMock()
@@ -388,6 +383,18 @@ class FlashPath(TestCase):
         self.assertEqual(bench.bench_process.read(self.root / "updater.json")["offboard_verification_sha256"],
                          "b" * 64)
 
+    def test_offboard_flash_uses_recognized_card_path(self):
+        path = "/extender/recovery/vdp/published.bin"
+        receipt = dict(self.app, method="uart-readback-byte-compare", receipt_sha256="a" * 64)
+        self.target.offboard = {"verification_sha256": "b" * 64}
+        with (patch.object(ota, "cache_receipts", return_value={path: receipt}),
+              patch.object(ota, "invoke_flash", return_value=1) as flash,
+              patch.object(ota, "reboot_pair"), patch.object(ota, "mos_witness"),
+              patch.object(ota, "compact_verify")):
+            ota.replace(self.target, {"candidate_app": self.app, "candidate_slot": None},
+                        "candidate", self.image, self.table, MagicMock())
+        self.assertEqual(flash.call_args.kwargs["cached_path"], path)
+
     def test_failed_read_prevents_reset_and_post_read_mos(self):
         with (patch.object(ota, "check_updater"), patch.object(ota, "invoke_flash", return_value=1),
               patch.object(ota, "reboot_pair"), patch.object(ota, "mos_witness") as mos,
@@ -567,6 +574,33 @@ class OffboardStage(TestCase):
         self.manifest["payloads"].pop(self.job["sd_program"])
         with self.assertRaisesRegex(ValueError, "commissioned files"):
             bench.offboard_proof(self.kit, self.job_sha, self.write_proof())
+
+    def test_offboard_excludes_published_install_and_restore(self):
+        published = "/extender/recovery/vdp/bistromathics.bin"
+        receipts = {published: dict(self.app, method="uart-readback-byte-compare", receipt_sha256="a" * 64)}
+        custom = {"bytes": 1, "sha256": sha256(b"B").hexdigest()}
+        spec = self.kit["firmware"]["mainboard"]
+        self.job["agon"] = custom
+        with patch.object(ota, "cache_receipts", return_value=receipts):
+            self.assertEqual(ota.cached_app(spec, "candidate"), published)
+            self.manifest = bench.offboard_manifest(self.kit, self.job_sha)
+            self.assertEqual(self.manifest["payloads"], {self.job["sd_program"]: custom})
+            self.assertEqual(set(self.manifest["firmware_on_card"]), {"candidate", "restore"})
+            self.verified.update(files_verified=1, bytes_verified=1)
+            proof = bench.offboard_proof(self.kit, self.job_sha, self.write_proof())
+            self.assertEqual(proof["firmware_on_card"]["restore"]["path"], published)
+            self.verified.update(files_verified=2, bytes_verified=2)
+            self.manifest["payloads"]["/extender/install/demo/restore-vdp.bin"] = self.app
+            with self.assertRaisesRegex(ValueError, "already exists at " + published):
+                bench.offboard_proof(self.kit, self.job_sha, self.write_proof())
+
+            spec["candidate_app"] = custom
+            plan = bench.offboard_manifest(self.kit, self.job_sha)
+            self.assertEqual(plan["payloads"]["/extender/install/demo/candidate-vdp.bin"], custom)
+            self.assertEqual(set(plan["firmware_on_card"]), {"restore"})
+            self.job["agon"] = self.app
+            with self.assertRaisesRegex(ValueError, "already exists at " + published):
+                bench.offboard_manifest(self.kit, self.job_sha)
 
     def test_production_job_can_admit_offboard_pins(self):
         self.kit["firmware"] = {}

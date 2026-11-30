@@ -170,7 +170,8 @@ class FirmwareStatus(TestCase):
             target.keyboard.return_value = {"boot": 2}
             target.offboard = {"verification_sha256": "pinned"}
             target.firmware_proof = {"tool_sd": "/proof.bin", "runtime": ["candidate"]}
-            spec = {"candidate_app": {}, "candidate_slot": 1}
+            spec = {"candidate_app": {"bytes": 4, "sha256": sha256(b"test").hexdigest()},
+                    "candidate_slot": 1}
             proof = {"slot": 1, "verification_method": status.METHOD}
             with (patch.object(ota, "invoke_flash", return_value=1),
                   patch.object(ota, "reboot_pair"), patch.object(ota, "mos_witness"),

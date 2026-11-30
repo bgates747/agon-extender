@@ -227,6 +227,8 @@ def uart_upload_seconds(size):
 
 
 def standard_emos_path(pin):
+    if path := olimex_vdp_ota.card_image(pin, "emos"):
+        return path
     standard = bench_process.read(ROOT / "docs/olimex-firmware-standard.json")["emos"]
     if (pin["bytes"], pin["sha256"]) == (standard["bytes"], standard["sha256"]):
         path = standard["sd_restore"]
@@ -244,7 +246,8 @@ def stage_seconds(kit):
                      if not olimex_vdp_ota.cached_app(ota, selection))
     seconds = 300
     if emos := kit["firmware"].get("emos"):
-        files.extend(emos[f"{selection}_write"] for selection in ("candidate", "restore"))
+        files.extend(emos[f"{selection}_write"] for selection in ("candidate", "restore")
+                     if not standard_emos_path(emos[f"{selection}_write"]))
     return seconds + sum(uart_upload_seconds(spec["bytes"]) for spec in files)
 
 
@@ -267,6 +270,8 @@ def preflight(kit):
     report_verdict = kit.get("report_lifecycle", {}).get("verdict") == "report"
     targets = [path for job in jobs for path in validate_fixture(
         job, schema, named=named, manual=manual, report_verdict=report_verdict)]
+    for job in jobs:
+        reject_published_payloads(fixture_inputs(job))
     if "transfer" in kit and (schema != 3 or kit["transfer"] not in ("uart", "parlio")):
         raise ValueError('Schema 3 accepts "uart" or "parlio" as the transfer carrier')
     if uart_transfer(kit) and any("listener_handoff" in job for job in jobs):
@@ -314,6 +319,7 @@ def preflight(kit):
             raise ValueError("Compact VDP rollback requires a VDP FLASH job")
         if not 0 < len(pinned(cfg["tool"])) <= 0x8000:
             raise ValueError("FLASH proof utility does not fit MOSlet RAM")
+        reject_published_payloads({"FLASH proof tool": cfg["tool"]})
     if ota:
         if (set(kit["firmware"]) != {"mainboard"} and "flashproof" not in kit
                 or not named or manual or not uart_transfer(kit)):
@@ -349,12 +355,39 @@ def incremental_inventory(kit):
     return inventory, incremental.pins_for(inputs, inventory.root)
 
 
-def offboard_proof(kit, job_sha, option):
+def reject_published_payloads(payloads):
+    receipts = olimex_vdp_ota.cache_receipts()
+    for destination, pin in payloads.items():
+        if path := olimex_vdp_ota.card_image(pin, receipts=receipts):
+            raise ValueError(f"Firmware payload {destination} already exists at {path}. "
+                             "Remove the copy and select the image in the firmware phase.")
+
+
+def offboard_manifest(kit, job_sha):
     if "flashproof" in kit:
         raise ValueError("Offboard FLASH proof packets do not yet bind relay firmware and the utility")
     spec = olimex_vdp_ota.spec_for(kit)
     if not uart_transfer(kit) or "fixtures" not in kit or (kit["firmware"] and spec is None):
         raise ValueError("Offboard staging requires a named UART job using production or Agon Flash")
+    payloads = {path: pin for job in fixture_runs(kit).values()
+                for path, pin in fixture_inputs(job).items()}
+    reject_published_payloads(payloads)
+    on_card = {}
+    if spec:
+        for selection in ("candidate", "restore"):
+            pin = spec[f"{selection}_app"]
+            if path := olimex_vdp_ota.cached_app(spec, selection):
+                on_card[selection] = olimex_vdp_ota.cache_binding(path, pin)
+            else:
+                payloads[f"/extender/install/{kit['namespace']}/{selection}-vdp.bin"] = pin
+    pins = {path: {key: pin[key] for key in ("bytes", "sha256")} for path, pin in payloads.items()}
+    reports = [path for job in fixture_runs(kit).values() for path in fixture_results(job)]
+    return {"job_sha256": job_sha, "payloads": pins, "expected_absent": reports,
+            "preserve": kit["preserve"], **({"firmware_on_card": on_card} if on_card else {})}
+
+
+def offboard_proof(kit, job_sha, option):
+    expected = offboard_manifest(kit, job_sha)
     directory, manifest_sha, verification_sha = option
     paths = [Path(directory).resolve() / name for name in ("manifest.json", "verification.json")]
     documents = []
@@ -364,18 +397,13 @@ def offboard_proof(kit, job_sha, option):
             raise ValueError(f"Offboard staging evidence changed: {path}")
         documents.append(json.loads(raw))
     manifest, verified = documents
-    payloads = {path: pin for job in fixture_runs(kit).values()
-                for path, pin in fixture_inputs(job).items()}
-    if spec:
-        for selection in ("candidate", "restore"):
-            payloads[f"/extender/install/{kit['namespace']}/{selection}-vdp.bin"] = spec[f"{selection}_app"]
-    pins = {path: {key: pin[key] for key in ("bytes", "sha256")} for path, pin in payloads.items()}
-    reports = [path for job in fixture_runs(kit).values() for path in fixture_results(job)]
-    if (manifest["job_sha256"] != job_sha or manifest["payloads"] != pins
-            or manifest["expected_absent"] != reports or manifest["preserve"] != kit["preserve"]):
+    reject_published_payloads(manifest["payloads"])
+    if (any(manifest.get(key) != value for key, value in expected.items())
+            or manifest.get("firmware_on_card") != expected.get("firmware_on_card")):
         raise ValueError("Offboard staging manifest differs from the commissioned files")
+    pins, reports = expected["payloads"], expected["expected_absent"]
     preserved = list(kit["preserve"])
-    if spec:
+    if olimex_vdp_ota.spec_for(kit):
         preserved.append(olimex_vdp_ota.FLASH_PATH)
     if (verified["job_sha256"] != job_sha or verified["files_verified"] != len(pins)
             or verified["bytes_verified"] != sum(pin["bytes"] for pin in pins.values())
@@ -384,7 +412,8 @@ def offboard_proof(kit, job_sha, option):
         raise ValueError("Offboard staging receipt does not establish synced files and fresh reports")
     return {"manifest": str(paths[0]), "manifest_sha256": manifest_sha,
             "verification": str(paths[1]), "verification_sha256": verification_sha,
-            "job_sha256": job_sha, "files": len(pins), "bytes": verified["bytes_verified"]}
+            "job_sha256": job_sha, "files": len(pins), "bytes": verified["bytes_verified"],
+            **({"firmware_on_card": expected["firmware_on_card"]} if "firmware_on_card" in expected else {})}
 
 
 def replaceable_pending(inventory, role):
@@ -594,8 +623,8 @@ class Bench:
                         continue
                     app = ota[f"{selection}_app"]
                     if path := olimex_vdp_ota.cached_app(ota, selection):
-                        olimex_vdp_ota.require_cache_receipt(path, app)
-                        firmware_cache[selection] = {"path": path, "bytes": app["bytes"], "sha256": app["sha256"]}
+                        firmware_cache[selection] = olimex_vdp_ota.cache_binding(path, app)
+                        bench_process.record(self.out / f"flash-{selection}-cache.json", firmware_cache[selection])
                     else:
                         payloads[olimex_vdp_ota.staging_path(self, selection)] = pinned(app)
         if getattr(self, "offboard", None):
@@ -670,13 +699,6 @@ class Bench:
     def stage_uart_files(self, payloads, result_paths, existing, firmware_cache, inventory, desired):
         targets = [*payloads, *result_paths]
         with self.stage_metadata("sd-stage-metadata") as client:
-            for selection, cached in (firmware_cache or {}).items():
-                path = cached["path"]
-                entry = existing(client, path)
-                if entry is None or entry[0] != cached["bytes"] or entry[1] & 0x10:
-                    raise RuntimeError(f"Provision the expected FLASH recovery image before staging: {path}")
-                bench_process.record(self.out / f"flash-{selection}-cache.json", cached)
-
             uploads = dict(payloads)
             managed_uploads = {}
             deletes = []
@@ -874,14 +896,15 @@ class Bench:
             self.update_inventory(inventory)
 
         if component == "emos":
-            sd_rom = standard_emos_path(spec[f"{selection}_write"]) or f"{self.install_dir}/{selection}.bin"
+            cached_rom = standard_emos_path(spec[f"{selection}_write"])
+            sd_rom = cached_rom or f"{self.install_dir}/{selection}.bin"
             mode = getattr(self, "firmware_proof", None)
             if mode and selection in mode.get("mos_status", []):
                 root = job_root or self.out.parent
                 olimex_vdp_ota.require_staged_file(root, mode["tool_sd"], mode["tool"])
                 result = firmware_status.flash_mos(self, mode["tool_sd"], sd_rom, image, begin)
             else:
-                olimex_vdp_ota.check_updater(self, rom=sd_rom)
+                olimex_vdp_ota.check_updater(self, rom=None if cached_rom else sd_rom)
                 result = flash_mos(self, sd_rom, image, begin)
         else:
             table = pinned(spec["partition_table"])
@@ -914,6 +937,7 @@ class Bench:
             "verified_extent_bytes": len(image), "bytes": original["bytes"],
             "boot_cli_ready": True, "verified_epoch": time.time(),
             "status": "verified-standard" if selection == "restore" else "verified-exception",
+            "custody": self.install_custody(),
         }
         receipt["verification_receipt"] = str(self.out / "independent-verification.json")
         bench_process.record(receipt["verification_receipt"], receipt)
@@ -931,19 +955,23 @@ class Bench:
             return {"lease": reports.lease(path, owner), "mainboard": self.config["mainboard_mac"]}
 
     def production_receipt(self, inventory, component, spec, selection):
-        if inventory.get("ready_claim") is not True or inventory.get("pending_operation"):
+        if inventory.get("pending_operation"):
             return None
         role, field = INVENTORY[component]
         entry = inventory.get(role, {})
-        if entry.get("status") != "verified-standard":
+        handed_back = inventory.get("ready_claim") is True and entry.get("status") == "verified-standard"
+        custody = entry.get("custody")
+        if not handed_back and (component == "mainboard" or not custody or custody != self.install_custody()):
             return None
         standard = bench_process.read(ROOT / "docs/olimex-firmware-standard.json")
         if component == "mainboard":
             pin = spec[f"{selection}_app"]
             release = standard["vdp"]
-            if (pin["sha256"] != release["sha256"] or pin["bytes"] != release["bytes"]
-                    or pin["sha256"] != entry.get("sha256")
+            if (pin["sha256"] != entry.get("sha256")
                     or spec[f"{selection}_slot"] not in (None, entry.get("slot"))):
+                return None
+            if ((pin["bytes"], pin["sha256"]) != (release["bytes"], release["sha256"])
+                    and not olimex_vdp_ota.card_image(pin, "vdp")):
                 return None
             try:
                 proof = olimex_vdp_ota.installed(inventory, spec, selection)
@@ -962,8 +990,10 @@ class Bench:
                     or write["sha256"] != release["write_pin"]["sha256"]):
                 return None
             release = release["application_pin"]
-        if (pin["sha256"] != release["sha256"] or pin["bytes"] != release["bytes"]
-                or pin["sha256"] != inventory["components"].get(field)):
+        if pin["sha256"] != inventory["components"].get(field):
+            return None
+        if ((pin["bytes"], pin["sha256"]) != (release["bytes"], release["sha256"])
+                and (component != "emos" or not olimex_vdp_ota.card_image(pin, "emos"))):
             return None
         try:
             proof = bench_process.read(entry["verification_receipt"])
@@ -972,25 +1002,32 @@ class Bench:
         required = {"component": role, "sha256": pin["sha256"], "bytes": pin["bytes"],
                     "verified_extent_sha256": write["sha256"], "verified_extent_bytes": write["bytes"],
                     "boot_cli_ready": True}
-        if all(entry.get(key) == proof.get(key) == value for key, value in required.items()):
-            return entry["verification_receipt"]
-        return None
+        if not all(entry.get(key) == proof.get(key) == value for key, value in required.items()):
+            return None
+        path = Path(entry["verification_receipt"])
+        if not handed_back:
+            if proof.get("custody") != custody:
+                return None
+            parent = path.parent
+            supervisor = bench_process.read(parent / "supervisor-started.json")
+            bench_process.verify_child(parent, supervisor["argv"])
+        return str(path)
 
     def record_firmware_reuse(self, receipt):
         bench_process.record(self.out / "reused-install.json", {"verification_receipt": receipt})
 
-    def reusable_install(self, inventory, spec):
-        if path := self.production_receipt(inventory, "mainboard", spec, "candidate"):
+    def reusable_install(self, inventory, spec, selection="candidate"):
+        if path := self.production_receipt(inventory, "mainboard", spec, selection):
             if all(self.production_receipt(inventory, component, partner, "candidate")
                    for component, partner in self.kit["firmware"].items() if component != "mainboard"):
                 return path
         entry = inventory.get("native_vdp") or {}
         custody = self.install_custody()
         if (not custody or inventory.get("pending_operation") or entry.get("custody") != custody
-                or entry.get("sha256") != spec["candidate_app"]["sha256"]
-                or spec["candidate_slot"] not in (None, entry.get("slot"))):
+                or entry.get("sha256") != spec[f"{selection}_app"]["sha256"]
+                or spec[f"{selection}_slot"] not in (None, entry.get("slot"))):
             return None
-        proof = olimex_vdp_ota.installed(inventory, spec, "candidate")
+        proof = olimex_vdp_ota.installed(inventory, spec, selection)
         if (proof.get("custody") != custody or
                 proof.get("companions") != olimex_vdp_ota.companion_pins(inventory)):
             return None
@@ -1018,6 +1055,10 @@ class Bench:
             if path := self.production_receipt(inventory, "mainboard", spec, selection):
                 self.record_firmware_reuse(path)
                 return
+            if olimex_vdp_ota.card_image(spec["restore_app"], "vdp"):
+                if path := self.reusable_install(inventory, spec, "restore"):
+                    self.record_firmware_reuse(path)
+                    return
         expected_companions = dict(entry["companions"])
         if mode := getattr(self, "firmware_proof", None):
             for role, field in olimex_vdp_ota.COMPANIONS.items():
@@ -1845,6 +1886,8 @@ def main():
     parser.add_argument("--out", type=Path)
     parser.add_argument("--offboard-stage", nargs=3, metavar=("DIR", "MANIFEST_SHA256", "RECEIPT_SHA256"),
                         help="Use pinned physical SD staging evidence and retain reports on card")
+    parser.add_argument("--write-offboard-plan", type=Path, metavar="MANIFEST",
+                        help="Write the exact offboard staging manifest during offline preflight")
     parser.add_argument("--replace-unverified-mainboard", action="store_true",
                         help="Replace a pending Agon FLASH using a verified offboard mainboard-only job")
     parser.add_argument("--defer-results", action="store_true",
@@ -1856,6 +1899,8 @@ def main():
     parser.add_argument("--discard-report", metavar="ATTEMPT", help="Discard the named attempt’s sole SD reports on rerun")
     parser.add_argument("phase")
     args = parser.parse_args()
+    if args.write_offboard_plan and (args.phase != "preflight" or args.offboard_stage):
+        parser.error("--write-offboard-plan requires offline preflight before any offboard copy")
     raw = args.job.read_bytes()
     if sha256(raw).hexdigest() != args.sha256:
         raise ValueError("Job manifest differs from the named hash")
@@ -1882,7 +1927,7 @@ def main():
             olimex_vdp_ota.validate(ota, pinned, production_return=True)
         else:
             order = preflight(kit)
-    if args.offboard_stage and "incremental_stage" in kit:
+    if (args.offboard_stage or args.write_offboard_plan) and "incremental_stage" in kit:
         parser.error("Import offboard changes to the project receipt before running incremental staging")
     offboard = offboard_proof(kit, args.sha256, args.offboard_stage) if args.offboard_stage else None
     if args.replace_unverified_mainboard:
@@ -1919,6 +1964,8 @@ def main():
             inventory, desired = incremental_inventory(kit)
             print(json.dumps(incremental.plan_for(inventory.load(), desired, args.sha256), indent=2),
                   file=sys.stderr)
+        if args.write_offboard_plan:
+            bench_process.record(args.write_offboard_plan, offboard_manifest(kit, args.sha256))
         print("\n".join(order))
         return 0
     if not args.config or not args.out:

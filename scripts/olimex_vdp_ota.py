@@ -56,6 +56,9 @@ def cache_images():
 
 def cached_app(spec, selection):
     app = spec[f"{selection}_app"]
+    if path := card_image(app, "vdp"):
+        return path
+    # The selected release and its rollback need published receipts before use.
     return next((remote for remote, pin in cache_images().items()
                  if (pin["bytes"], pin["sha256"]) == (app["bytes"], app["sha256"])), None)
 
@@ -90,8 +93,26 @@ def cache_receipt(path, app, receipts):
 
 
 def require_cache_receipt(path, app):
-    if cache_receipt(path, app, cache_receipts()) is None:
+    receipt = cache_receipt(path, app, cache_receipts())
+    if receipt is None:
         raise RuntimeError(f"Publish the initial SD firmware verification receipt before use: {path}")
+    return receipt
+
+
+def cache_binding(path, app):
+    return {"path": path, "receipt_sha256": require_cache_receipt(path, app)["receipt_sha256"]}
+
+
+def card_image(pin, component=None, *, receipts=None):
+    if receipts is None:
+        receipts = cache_receipts()
+    kind = component or "(?:vdp|emos)"
+    for path, receipt in receipts.items():
+        if re.fullmatch(rf"/extender/recovery/{kind}/[a-zA-Z0-9_.-]+\.bin", path) and (
+                (receipt["bytes"], receipt["sha256"]) == (pin["bytes"], pin["sha256"])):
+            cache_receipt(path, pin, receipts)
+            return path
+    return None
 
 
 def validate(spec, pinned, *, production_return=False):
@@ -237,11 +258,13 @@ def stage_proof(target, root, selection, app):
     if getattr(target, "offboard", None):
         if read(root / "stage" / "offboard-stage.json") != target.offboard:
             raise RuntimeError("Offboard staging proof differs from the admitted job")
+        if path := cached_app(spec_for(target.kit), selection):
+            recorded = target.offboard.get("firmware_on_card", {}).get(selection)
+            if recorded != cache_binding(path, app):
+                raise RuntimeError(f"Offboard proof does not name the published firmware at {path}")
         return
     if path := cached_app(spec_for(target.kit), selection):
-        require_cache_receipt(path, app)
-        expected = {"path": path, "bytes": app["bytes"], "sha256": app["sha256"]}
-        if read(root / "stage" / f"flash-{selection}-cache.json") != expected:
+        if read(root / "stage" / f"flash-{selection}-cache.json") != cache_binding(path, app):
             raise RuntimeError(f"FLASH {selection} cache evidence differs from the pinned image for {path}")
         return
     require_staged_file(root, staging_path(target, selection), app)
@@ -404,7 +427,7 @@ def replace(target, spec, selection, image, table, begin):
                                            "offboard_verification_sha256": target.offboard["verification_sha256"]})
     else:
         check_updater(target)
-    cached = cached_app(spec, selection) if not target.offboard or getattr(target, "production_return", False) is True else None
+    cached = cached_app(spec, selection)
     mode = getattr(target, "firmware_proof", None)
     selection_slot = spec[f"{selection}_slot"]
     if mode and selection in mode.get("vdp_status", []):
