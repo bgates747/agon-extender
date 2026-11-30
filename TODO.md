@@ -66,7 +66,7 @@ classification does not grant new execution or waive human acceptance.
 - [ ] **[REMOTE-009 — P4-staged fast mainboard transfers](docs/tasks/REMOTE-009.md)** — Bounded staged transfer and sequential-reader passes:1.1MB upload43.24s; new download43.57s versus250.92s matched control (5.759×), exact bytes and clean CLI/released custody. Faster listener accepted/installed with verified rollback, immutable archives and current tool selection. Paired production/version closeout and broader qualification remain; per-record UART replies remain explicit.
 - [x] **[REMOTE-010 — On-screen SD transfer progress](docs/tasks/REMOTE-010.md)** — Accepted and commissioned on Olimex.
 - [x] **[REMOTE-011 — Incremental SD staging for Olimex fixtures](docs/tasks/REMOTE-011.md)** — Qualified the incremental runner and corrected fixture on Olimex.
-- [ ] **[REMOTE-012 — Benchmark 512-byte SD writes in sdserve](docs/tasks/REMOTE-012.md)** — Offline candidate tested. Matched Olimex timing pending.
+- [ ] **[REMOTE-012 — Benchmark 512-byte UART1 upload exchanges](docs/tasks/REMOTE-012.md)** — Disk batching measured. One acknowledgement per 512-byte UART1 block is the next experiment.
 - [ ] **[REMOTE-013 — Seed Olimex incremental staging from the existing SD card](docs/tasks/REMOTE-013.md)** — Proposed offboard maintenance window after Wolf’s E1L1 demo.
 
 - [ ] **[BENCH-010 — Paired-reset admission and USB capture reliability](docs/tasks/BENCH-010.md)** — Host serial-open reset repaired. [FSIM recovery R03](docs/tasks/BENCH-010/FSIM-RECOVERY-R03.md) restores verified Legacy CLI/read/EXIT and returns clean custody; overlapping Author recovery prevents sole-agent causality. Broader admission/reset investigation and prior bounded R02 limits remain.

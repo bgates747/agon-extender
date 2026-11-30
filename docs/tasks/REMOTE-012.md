@@ -1,6 +1,6 @@
-# REMOTE-012 — Benchmark 512-byte SD writes in sdserve
+# REMOTE-012 — Benchmark 512-byte UART1 upload exchanges
 
-Status is offline candidate built and tested. Matched Olimex measurements remain pending.
+Status is transport implementation in progress. The earlier disk batching comparison is historical evidence.
 
 The current P4-staged upload measured 43.24 seconds for 1,100,000 bytes, approximately 25.4 kB/s. Nurples found 512-byte reads efficient. This task tests whether the mainboard's foreground listener benefits from writing in the same units. The comparison holds UART1 framing, per-record acknowledgements, P4 firmware and resident EMOS constant. FatFs already buffers partial sectors, so count filesystem calls separately from physical sector writes.
 
@@ -32,3 +32,34 @@ filesystem failures. For a 1,100,000-byte upload using full UART records
 where possible, the expected data-write call count drops from 5,189 to
 2,149. The count excludes journal writes and sync. The WRITE reply count
 stays at 5,189. Elapsed time on Olimex remains to be measured.
+
+## First Olimex comparison
+
+Production and batching each uploaded the same deterministic payload at
+each size, with production first at 1.10 MB and batching first at 2.81 MB.
+All four uploads activated with exact byte counts and zero reported errors.
+
+| Payload | Production host time | Batch host time | Time saved | Production P4 mainboard time | Batch P4 mainboard time |
+|---|---:|---:|---:|---:|---:|
+| 2,810,000 bytes | 118.955 s | 114.832 s | 4.123 s (3.5%) | 112.778 s | 108.703 s |
+| 1,100,000 bytes | 47.965 s | 46.453 s | 1.512 s (3.2%) | 45.463 s | 43.738 s |
+
+P4 reported identical record counts within each pair. There was one
+observation per arm and size. The run used staged completion receipts and
+did not separately time individual filesystem calls or FINISH, or compare
+the saved bytes offboard. The original production listener was restored
+by renaming the original file back, then using it for the last upload.
+MOS, idle transfers and closed ports passed handback. Local evidence is
+in `agents/remote012/olimex-ab01/`. Retain the production default pending
+repeat measurements. The slot remains held for the scheduled SD maintenance.
+
+## Corrected transport contract
+
+The P4 sends 512 payload bytes before waiting for one WRITE acknowledgement.
+The eZ80 acknowledges the full block only after sdserve writes it. The final
+partial block also takes one acknowledgement. This task measures the upload
+direction. Existing downloads, UART framing for unrelated traffic, and
+EMOS ownership remain in force.
+
+- [ ] **REMOTE-012-006 — Implement negotiated block upload.** Keep the private UART1 length byte. Send one logical fast WRITE as consecutive bounded fragments and collect one reply at the P4. EMOS assembles fragments only under an opted-in foreground listener, with bounds and fragment ordering checks. Stock peers retain the existing WRITE exchange. Keep fast mode checksum-free.
+- [ ] **REMOTE-012-007 — Test the wire change.** Verify one reply per logical block, exact data and final tail, incompatible peer handling, truncated and out-of-order fragments, duplicate requests, and write/FINISH failure. Build and compare the matched P4, EMOS and listener set before qualifying on Olimex.
