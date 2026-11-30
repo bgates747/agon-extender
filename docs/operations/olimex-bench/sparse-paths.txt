@@ -22,6 +22,7 @@
 /scripts/olimex_reports.py
 /scripts/olimex_flash.py
 /scripts/olimex_firmware_status.py
+/scripts/olimex_firmware_publish.py
 /scripts/olimex_p4_app.py
 /scripts/olimex_vdp_cache.py
 /scripts/olimex_vdp_ota.py
