@@ -1595,7 +1595,36 @@ def report_base(args, kit):
         return Path(spec["receipt"]).resolve().parent / "reports"
     folder = args.job.resolve().parent
     project = next((p for p in (folder, *folder.parents) if (p / ".git").exists()), None)
-    return project / "build/olimex/reports" if project else folder / "bench-reports"
+    if project is None:
+        return folder / "bench-reports"
+
+    # Prefer a project-wide destination even when the job lives in a task silo.
+    # Some projects keep their build tree under a component or emulator folder.
+    roots = [project / "build", project / ".build"]
+    for path in (folder, *folder.parents):
+        if path == project:
+            break
+        if path.name in ("build", ".build") or path.name.endswith("-build"):
+            roots.append(path)
+    for root in dict.fromkeys(roots):
+        base = root / "reports" if root.name.endswith("-build") else root / "olimex/reports"
+        ignored = subprocess.run(["git", "-C", str(project), "check-ignore", "-q", "--",
+                                  str(base.relative_to(project)) + "/"])
+        if ignored.returncode == 0:
+            return base
+        if ignored.returncode != 1:
+            ignored.check_returncode()
+
+    # Keep older projects without a build ignore rule usable. Scope the
+    # ignore file to generated reports; the rest of their build stays visible.
+    base = project / "build/olimex/reports"
+    base.mkdir(parents=True, exist_ok=True)
+    try:
+        with (base / ".gitignore").open("x") as stream:
+            stream.write("*\n")
+    except FileExistsError:
+        pass
+    return base
 
 
 def import_reports(args, phase, run, kit, config):

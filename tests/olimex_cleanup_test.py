@@ -3,9 +3,11 @@ from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from pathlib import Path
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -24,6 +26,52 @@ class Card(dict):
 
     def remove_file(self, path):
         del self[path]
+
+
+class ReportLocation(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.project = Path(temp.name).resolve()
+        subprocess.run(["git", "init", "-q", self.project], check=True)
+
+    def location(self, job, kit=None):
+        return runner.report_base(SimpleNamespace(job=self.project / job), kit or {})
+
+    def test_project_layouts(self):
+        cases = [
+            ("/build/", "docs/tasks/one/job.json", "build/olimex/reports"),
+            ("/.build/", "docs/tasks/two/job.json", ".build/olimex/reports"),
+            ("/tools/owner/build/", "tools/owner/build/task/job.json", "tools/owner/build/olimex/reports"),
+            ("/.emulator/", ".emulator/olimex-build/job.json", ".emulator/olimex-build/reports"),
+        ]
+        for rule, job, result in cases:
+            with self.subTest(rule=rule):
+                (self.project / ".gitignore").write_text(rule + "\n")
+                self.assertEqual(self.location(job), self.project / result)
+                self.assertFalse((self.project / result).exists())
+
+    def test_nurples_layout_leaves_prior_publication_intact(self):
+        (self.project / ".gitignore").write_text("/.build/\n")
+        old = ReportSet(self.project / "build/olimex/reports", "board", {"cwd": "/test/p", "results": []})
+        (old.root / "current").symlink_to("set-prior")
+        receipt = old.root / "set-prior.json"
+        receipt.write_bytes(b"pilot receipt\n")
+        selected = self.location(".build/olimex/deployments/repeat/job.json")
+        self.assertEqual(selected, self.project / ".build/olimex/reports")
+        self.assertEqual(receipt.read_bytes(), b"pilot receipt\n")
+        self.assertEqual((old.root / "current").readlink(), Path("set-prior"))
+
+    def test_receipt_location_and_unconfigured_project(self):
+        receipt = self.project / "custom/cache/card.json"
+        self.assertEqual(self.location("job.json", {"incremental_stage": {"receipt": str(receipt)}}),
+                         receipt.parent / "reports")
+        base = self.location("job.json")
+        self.assertEqual(base, self.project / "build/olimex/reports")
+        probe = base / "archive.bin"
+        probe.write_bytes(b"report")
+        subprocess.run(["git", "-C", self.project, "check-ignore", "-q", "--", probe], check=True)
+        self.assertEqual(self.location("job.json"), base)
 
 
 class Publication(unittest.TestCase):

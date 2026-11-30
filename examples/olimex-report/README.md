@@ -1,8 +1,7 @@
 # Olimex report writer example
 
-This example writes a short report using the proposed BENCH-025 protocol.
-It is a host-qualified reference for fixture authors. Physical qualification
-and the Nurples pilot are separate.
+This host-tested example writes a short attempt-bound report. Nurples used
+the same writer in the two-run Olimex pilot.
 
 Build the executable using the project AgonDev SDK and inspect its linked
 map. Call `olx_report_token(argv[1])` before starting the workload. Call

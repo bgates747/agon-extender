@@ -1,9 +1,5 @@
 # Attempt-bound fixture reports
 
-Status: offline candidate. The shared Olimex checkout and existing job packets
-retain their currently commissioned behavior. Use this guide to prepare a
-separately reviewed pilot packet.
-
 Each arm writes its declared reports to fixed filenames on the SD card.
 The Pi gives every invocation an attempt ID, checks those paths for vacancies,
 and archives the report bytes and verdict before cleanup. The operator can
@@ -14,8 +10,17 @@ resume interrupted collection without invoking the workload again.
 Automated fixtures default to `"report_retention": "overwrite"`. Set the
 fixture field to `"numbered"` to reserve one host number per invocation.
 `current/` exposes the complete validated overwrite set. Numbered sets live
-under `runs/NNNN/results/`. The Pi stores these beside the project's
-incremental receipt or under the project's `build/olimex/reports/`.
+under `runs/NNNN/results/`. For incremental staging, the Pi stores reports
+beside the project's receipt. For other packets the runner asks Git which
+project build tree is ignored, preferring `build/olimex/reports/` and then
+`.build/olimex/reports/`. Nurples uses `.build/olimex/reports/` across task
+silos. For packets kept inside a nested ignored build tree, the runner can
+also use that tree. If the project has no matching rule, the runner creates
+a local ignore file in `build/olimex/reports/` for generated results.
+Packets outside Git keep their existing `bench-reports/` location.
+
+For the publication from a particular run, follow `results` in its
+`published.json`. Previous receipts continue to point to their original paths.
 The fixture keeps its own output filenames. Each invocation gets a fresh
 attempt receipt, even if the guest binary and input inventory match.
 

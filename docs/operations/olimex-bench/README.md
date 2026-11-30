@@ -22,6 +22,10 @@ required checksum is unavailable, stop and report the blocker.
 If FLASH cannot perform the required change, follow the bench stop procedure.
 
 For a new or adapted fixture, start with [Prepare an Olimex test job](AUTHORING.md).
+For repeat runs, report locations and collection-only recovery, see
+[Fixture report lifecycle](REPORT-LIFECYCLE.md). The two-run Nurples pilot
+used one staged executable and replaced the validated host report on its
+second invocation.
 
 The scheduler
 manages the FIFO and wakes each operator when their slot opens. The operator
