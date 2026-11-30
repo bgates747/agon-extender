@@ -4,6 +4,9 @@
 
 The canonical SD recovery ROM is `/extender/recovery/emos/emos-v0.4.0.bin`. The local runtime and source archives are in `dist/production/olimex-uart-v0.4.0`. The runtime includes the prior production P4, EMOS and REMOTE-010 listener under `rollback/`. The mainboard companion remains VDPlet v0.1.4-alpha.
 
+The [Olimex firmware maintenance guide](olimex-bench-firmware.md#publish-the-completed-sd-receipt)
+describes how to publish a completed SD provisioning receipt.
+
 ## Earlier v0.3.0 installation
 
 

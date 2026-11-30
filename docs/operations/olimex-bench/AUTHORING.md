@@ -247,19 +247,24 @@ For a mainboard-only FLASH job, set these fields under `firmware.mainboard`.
 | Field | Value |
 | --- | --- |
 | `method` | `agon-flash` |
-| `candidate_app`, `restore_app` | Raw ESP32 applications, each with `path`, `bytes` and `sha256` |
+| `candidate_app`, `restore_app` | Separate FLASH image selections. Each names the raw host binary with `path`, `bytes` and `sha256`. |
 | `partition_table` | Commissioned raw partition table with `path`, `bytes` and `sha256` |
 | `candidate_slot`, `restore_slot` | Omit both (or use two nulls) to verify the actual selected slot. A slot-specific experiment can pin distinct integers 0 and 1. |
 
 Use the normal preflight and [current restore pins](README.md#production-restore-images).
 Rebind any prepared packet with stale restore pins before staging and rerun
-preflight. Preserve already-frozen execution evidence. Keep both host app pins
-in the manifest. The runner
-stages the new app and fixtures and checks the published receipt and file
-metadata of the versioned SD copy for a standard or previous-standard
-restore. Explicit offboard staging keeps the
-paths declared in its evidence. Run `install-mainboard`, the named arms in
-manifest order, `restore-mainboard` and `handback`.
+preflight. Preserve already-frozen execution evidence. The two host pins
+select the images and supply the expected FLASH checksums. The runner stages
+a firmware binary only when its byte count and SHA-256 lack a match in
+the [published SD firmware inventory](../../../production/olimex-sd-firmware.json).
+A published match uses the registered SD path for candidate or restore.
+Preflight rejects duplicate firmware under fixture inputs. Separately, a
+matching installed-image receipt and required slot allow the runner to skip
+the FLASH phase and the new firmware checksum.
+
+Run `install-mainboard`, the named arms in manifest order,
+`restore-mainboard` and `handback`. If the test changed the selected image,
+FLASH can restore the requested image directly from its registered SD path.
 
 For an authorized overwrite, the Pi keeps the previous write journal, confirms
 that its worker joined, and lets FLASH write the incoming image. The rule
@@ -342,7 +347,13 @@ The ordinary bench path continues to use `/mos/flash.bin`.
 ### Author-approved offboard SD staging
 
 When Smith stages the card offboard for a named production or Agon Flash
-job, use `--offboard-stage DIR MANIFEST_SHA256 RECEIPT_SHA256` on preflight
+job, first run preflight with `--write-offboard-plan DIR/manifest.json`.
+Copy only the entries in `payloads`. The manifest lists firmware that
+already exists on the card under `firmware_on_card`, with its registered
+path and published receipt hash. Preflight rejects an offboard payload
+that duplicates any published image.
+
+Then use `--offboard-stage DIR MANIFEST_SHA256 RECEIPT_SHA256` on preflight
 and on every phase. Keep the original job and SHA-256. The directory holds
 `manifest.json` with the original job digest, exact staged-file paths and
 byte/hash pins, absent result paths and preserved-file pins. It also holds
@@ -450,7 +461,7 @@ mirror lifecycle.
 ## Extender deployment inputs shared across tasks
 
 For compatible named schema-3 UART jobs, use the commissioned sibling checkout
-`../olimex-bench` at `a71fbe7f`. Follow its [reuse instructions](../../../../olimex-bench/docs/operations/olimex-bench/AUTHORING.md#reuse-fixture-inputs-across-runs)
+`../olimex-bench` at `227ce22e`. Follow its [reuse instructions](../../../../olimex-bench/docs/operations/olimex-bench/AUTHORING.md#reuse-fixture-inputs-across-runs)
 and run its `scripts/olimex_bench.py` from that checkout. All Extender worktrees
 use the main Extender checkout’s ignored `build/olimex/` directory. Assemble
 each job’s inputs under `deployments/<job>/` and copy the top-level object from

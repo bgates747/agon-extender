@@ -7,7 +7,7 @@ after the Pi has safely recorded it. Smith approved the plan on November 27,
 2026, with the revised D03 cleanup rule below.
 Extender owns the shared design and runner. Nurples owns its pilot fixture.
 The two-run hardware pilot passed on November 30. The commissioned shared
-runner is `a71fbe7f`. Historical SD backlog review remains open under item 006.
+runner is `227ce22e`. Historical SD backlog review remains open under item 006.
 
 ## Starting evidence
 

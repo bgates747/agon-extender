@@ -145,6 +145,14 @@ the verified inventory from the previous reservation. Any required OTA
 slot must match. The phase records the original verification receipt in
 `reused-install.json` and skips the write and firmware read.
 
+For any FLASH job, the install and restore image pins are separate from
+the SD payload list. The Pi matches each pin against the
+[published SD firmware inventory](../../../production/olimex-sd-firmware.json).
+FLASH uses the registered path for a match, including in offboard jobs.
+Preflight rejects a packet that lists a published image as a file to copy.
+If FLASH still needs to change the installed image, it reads the registered
+copy and checks its CRC. See [mainboard FLASH jobs](AUTHORING.md#mainboard-flash-jobs).
+
 ## 3. Prepare firmware and load fixtures
 
 Go straight to staging when the test uses production firmware. For a custom
@@ -191,8 +199,8 @@ baseline under `rollback/`. FLASH takes the unpadded application.
 The Agon SD card keeps the two raw applications below. Each was verified once
 by a full byte comparison when deployed. The runner checks the
 [current SD firmware receipts](../../../production/olimex-sd-firmware.json)
-and the matching file's directory metadata before staging. Reuse either file
-as the candidate or the restore when its pin matches. The same record binds
+to select a published path for the candidate or restore. Routine staging
+uses the receipt alone for published firmware. The same record binds
 the previously verified `/emos/sdserve.bin` and `/mos/flash.bin`. The Pi
 checks their type and size with `STAT` during routine operation. Reconcile
 the affected receipt when replacing the card, changing a tool or image, or
@@ -342,7 +350,7 @@ for either a direct phase launch or a Pi service launch. The offline
 
 | Phase | Operator effect |
 | --- | --- |
-| `stage` | Creates job directories and stages fixture and new firmware files through P4 over UART. For mainboard FLASH jobs it reuses any matching verified standard or rollback SD copy. EMOS jobs stage a custom ROM and reuse the matching commissioned SD copy for production. Exits the foreground listener. |
+| `stage` | Creates job directories and stages fixture inputs and any firmware absent from the published SD inventory through P4 over UART. It records the published receipts for the FLASH images it reuses. Exits the foreground listener. |
 | `install-mainboard`, `install-p4`, `install-emos` | Run only phases printed by preflight. Write the approved image after confirming its target. Verify the installed bytes using the method below. Bring the component back to a verified CLI. |
 | `run` | For a job with an operator-started Legacy fixture, witness the CLI, issue one `LOAD` and one `RUN`, then collect the specified result. Each physical phase produces a durable process receipt. |
 | `run-ID` | For a named arm, witness its working directory, issue one `LOAD` and one invocation, and keep the same UART reader open through any configured terminator. Follow the [authoring guide](AUTHORING.md) for a native-UART job with MOS-managed listener handoff. Collect reports in the arm's evidence directory. |

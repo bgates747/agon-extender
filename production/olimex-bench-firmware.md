@@ -35,14 +35,19 @@ the Extender owner ensures the standard and previous-standard raw images are
 available under `/extender/recovery/vdp`. Upload each newly deployed image
 and read it back once over P4-staged UART for a byte-for-byte comparison with
 the pinned release on the Pi. Retain the joined handback and the image's
-`*-verified.json` receipt. Publish the SD path, byte count, release SHA-256,
-verification date and method, evidence run, and receipt SHA-256 in
-[current SD firmware receipts](olimex-sd-firmware.json) before using the copy
-as the standard or rollback.
+`*-verified.json` receipt.
+
+The runner also accepts published alternate FLASH images from this inventory,
+such as a stock Bistromathics comparison build once provisioned. Record raw
+VDP applications under `/extender/recovery/vdp/` and EMOS ROMs under
+`/extender/recovery/emos/`. A job identifies each image with its exact byte
+count and SHA-256. The Pi uses the recorded SD path for both candidate and
+restore selections. Offboard staging plans exclude published files as well.
 
 Reuse existing receipts when the card and files are unchanged. A version
-moved from standard to rollback keeps its original receipt. Subsequent checks
-use file metadata and, during FLASH itself, the utility's on-card CRC. Repeat
+moved from standard to rollback keeps its original receipt. Routine jobs
+use the published receipt to select the file and the utility's on-card CRC
+only when FLASH is needed. Repeat
 a full SD readback only for a documented reason such as a replaced card,
 lost file, or evidence of corruption. Reconcile the affected receipt first.
 For interrupted initial deployment, recover an existing verification receipt
@@ -66,3 +71,28 @@ During `provision`, the tool verifies MOS on entry and handback and checks
 that the transfer listener is stopped and ports are free. Apply the normal
 bench stop procedure on failure. Provisioning prepares SD files. FLASH runs
 only during an authorized installation or restore.
+
+## Publish the completed SD receipt
+
+After the worker has joined and handback is recorded, give the publisher
+a JSON release pin with `bytes` and `sha256` from the release manifest
+and the original `*-verified.json` from provisioning the current Olimex
+card. VDP applications and EMOS ROMs use the same command.
+
+```bash
+.venv/bin/python scripts/olimex_firmware_publish.py \
+  --release-pin RELEASE_PIN.json --receipt EVIDENCE_DIR/IMAGE-verified.json
+```
+
+The publisher compares the pin with the receipt, checks joined completion
+and handback, and updates the [SD firmware inventory](olimex-sd-firmware.json).
+It records the receipt's SD path and digest alongside the release pin and
+keeps all other entries. Publishing the same receipt again leaves the catalog
+unchanged. A path already assigned to different bytes requires a new
+versioned path. To test publication with a separate catalog, pass
+`--inventory COPY.json`.
+
+The publisher reads only host records. It needs neither the firmware binary
+nor the card. Review the catalog diff and publish it with the release
+documentation. Refresh the commissioned checkout between reservations so
+the runner can use the new entry.
