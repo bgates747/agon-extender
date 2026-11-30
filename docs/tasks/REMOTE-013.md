@@ -1,6 +1,6 @@
 # REMOTE-013 — Seed Olimex incremental staging from the existing SD card
 
-Status is proposed. Stop after drafting for Author review. Scheduling and card changes follow approval.
+Status is in closeout. Smith opened the offboard maintenance window and authorized project owners to clean up and stage their files. Extender coordinates one writer at a time.
 
 ## Outcome
 
@@ -15,3 +15,17 @@ Use one offboard maintenance window to register reusable game and fixture files 
 - [ ] **REMOTE-013-005 — Verify and close the maintenance window.** Each participating project records equivalent identical-build and one-file-change previews using its own file counts. Extender records what was imported, moved or retired, checks that protected paths were preserved, synchronizes the card and verifies the affected files and receipts. Leave the card mounted for the Author. Tell the scheduler when maintenance is finished and confirm normal bench readiness after the Author returns the card.
 
 No new firmware or transport work is needed. Hash the files on Oryx and run comparisons on the host. The maintenance window needs no file transfers over mainboard UART1.
+
+## Card returned — closeout status
+
+Smith returned the card to Olimex. Offboard changes have ended. Six verified
+project receipts cover 126 files: Wolf 67, Jukebox 29, Arcade 14, Panes 7,
+M304/M305 6 and MOS 3. All six identical-build previews schedule zero upload
+bytes. Wolf's single-executable preview schedules 338,276 payload bytes.
+Confirm the actual byte count from the next authorized changed-build transfer.
+The M304 BASIC fixture embeds its historical path and needs rebuilding before
+a managed-root-only replay. Historical directories containing reports remain
+intact. Extender requested final host dispositions from FSIM flight, Nurples
+and HDMI coverage and notified the scheduler of the card return.
+HDMI coverage confirmed zero current inputs. Preserve the rowload reports in
+`/test/spare20a` and `/test/spare20b`.

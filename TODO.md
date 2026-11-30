@@ -67,7 +67,7 @@ classification does not grant new execution or waive human acceptance.
 - [x] **[REMOTE-010 — On-screen SD transfer progress](docs/tasks/REMOTE-010.md)** — Accepted and commissioned on Olimex.
 - [x] **[REMOTE-011 — Incremental SD staging for Olimex fixtures](docs/tasks/REMOTE-011.md)** — Qualified the incremental runner and corrected fixture on Olimex.
 - [x] **[REMOTE-012 — Benchmark 512-byte UART1 upload exchanges](docs/tasks/REMOTE-012.md)** — Streaming accepted and released as v0.4.0. Resident ROM investigation complete.
-- [ ] **[REMOTE-013 — Seed Olimex incremental staging from the existing SD card](docs/tasks/REMOTE-013.md)** — Proposed offboard maintenance window after Wolf’s E1L1 demo.
+- [ ] **[REMOTE-013 — Seed Olimex incremental staging from the existing SD card](docs/tasks/REMOTE-013.md)** — Card returned; reconcile final owner reports and confirm Wolf’s next changed-build transfer.
 
 - [ ] **[BENCH-010 — Paired-reset admission and USB capture reliability](docs/tasks/BENCH-010.md)** — Host serial-open reset repaired. [FSIM recovery R03](docs/tasks/BENCH-010/FSIM-RECOVERY-R03.md) restores verified Legacy CLI/read/EXIT and returns clean custody; overlapping Author recovery prevents sole-agent causality. Broader admission/reset investigation and prior bounded R02 limits remain.
 
