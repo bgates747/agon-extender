@@ -4,7 +4,7 @@ Investigate keeping the approved production VDPlet image on app0 and using
 app1 for temporary Olimex firmware. At handback, the runner would select
 the preserved app0 and reboot without rewriting the production application.
 Measure the time saved and identify a recovery path for candidates that
-cannot answer a slot-selection request. This draft is for review.
+cannot answer a slot-selection request. Smith approved offline implementation.
 
 Extender owns the bench workflow, inventory, timing comparison and its
 Agon FLASH fork. The VDPlet owner supplies the running VDP updater and
@@ -212,8 +212,7 @@ writer's existing RAM receipt and RTS restart sequence. Keep proof of
 input, result and actual boot separate, and qualify the preserved app0
 path before the runner admits it.
 
-Implementation awaits Smith's review of the offline findings. Physical
-qualification requires separate authorization.
+Physical qualification requires separate authorization.
 
 ## Frozen offline implementation contract
 
@@ -223,14 +222,14 @@ VDPlet owns the mainboard receiver and its offline qualification. Use
 isolated source checkouts. Stop before deployment, live reset, or bench
 testing. The stock commands and production EMOS stay available unchanged.
 
-- BENCH-027-010 [ ] Add explicit scripted FLASH entry points. Pass the operation
+- BENCH-027-010 [x] Add explicit scripted FLASH entry points. Pass the operation
   ID, component, SD path, exact expected length, input CRC32 and target app
   slot for VDP. Compare size and CRC before arming, sending or erasing.
   Keep the first detected failure. Use the existing P4 status record or
   RAM UART0 ROM receipt, and return nonzero when MOS can receive an exit.
   Stop the writer after the EMOS terminal receipt and leave reset to the Pi.
 
-- BENCH-027-011 [ ] Qualify host-controlled VDP operations against the existing
+- BENCH-027-011 [x] Qualify host-controlled VDP operations against the existing
   Legacy updater namespace. Use an argument-free capability probe before
   sending argument-bearing commands. A controlled receiver validates an
   explicit inactive target for a write and waits for RTS after selection.
@@ -238,7 +237,7 @@ testing. The stock commands and production EMOS stay available unchanged.
   ESP32 before setting boot metadata, and waits for RTS. Failure or missing
   receipts leave the Pi at the existing stop boundary.
 
-- BENCH-027-012 [ ] Add opt-in runner support. Record intent, accept only the
+- BENCH-027-012 [x] Add opt-in runner support. Record intent, accept only the
   correlated terminal result for the requested action, close capture ports,
   then pulse the commissioned RTS and prove fresh MOS and the intended
   VDP image when applicable. In a preserved-app0 series require a verified
@@ -270,3 +269,38 @@ tag. The receiver performs no application write and does not reboot on
 either outcome. Bound hashing and frame ingress. The eZ80 adapts the
 result to existing P4 record kind 2 with error `u16`, slot `u8`, and
 reboot flag zero. The Pi uses an independent post-reset proof.
+
+## Offline implementation result
+
+| Owner | Exact revision | Offline result |
+| --- | --- | --- |
+| Extender, FLASH fork | `d97b9c1e5e1d8fc74910f1c0d609212becceedcb` | AgonDev built the MOSlet at `0x0b0000`. Native protocol, five verified OTA cases, and sanitized scripted-command checks passed. The command checks exercised wrong CRC, header and length, missing or short files, and an unsupported receiver before dispatching a write. |
+| Extender, bench runner | `ad58dbcde61f871d8ec49a6730373746953e385a` | 198 Olimex tests passed, including correlated status, CRC failure, wrong slot, unexpected reboot, missing reply, and the preserved-app0 staging and selection flow. |
+| VDPlet, mainboard ESP32 | `3e487d8a8c141a0627b660200004de7f8f9435fb` | Both exact images linked. Sanitized receiver tests completed two modeled app1 installs and app0 returns and checked preservation of app0, error handling, and legacy reboot behavior. See VDPlet qualification `e29c536b1077f02ab88ea562dcfa84bee0d3b624`. |
+
+The 29,716-byte `flashproof.bin` is pinned at SHA-256
+`fb439e25c48c8003b5dd8ec918a2b7d5c1b67d310f511f25ac787d7fc1311341`.
+The map places static data through `0x0b7c52` and the stack top at
+`0x0b8000`, a 942-byte gap. This is a link-time measurement. The MOSlet's
+peak stack use and the physical RTS boot boundary remain to be measured.
+
+Both controlled VDP apps are 1,123,808 bytes. The app1 candidate digest is
+`3b31099917c8af903a4efa95a49b62f9c2b2dda1f6e37097eed27628e46ccc14`.
+The proposed app0 return digest is
+`503555491d65c4007d61cd14465bf188a163411d3366849b869ecaee84f0599f`.
+Both retain the published partition table. The on-demand FLASH MOSlet
+uses the existing EMOS services and P4 relay.
+
+The exact offline packet `c4f448aca8d14ef57cee5c57a7760ea14c8c932b0eb2bb029b64c006bb308a5a`
+passed board-bound preflight against a simulated app0 handback. The plan
+was `stage`, `install-mainboard`, `run-direct`, `restore-mainboard`, and
+`handback`. A missing ready claim, reversed slots, and a missing runtime
+proof leg were rejected. A legacy VDP packet and the scripted EMOS-only
+packet also passed offline. Private packet, pins and test logs are in the
+local `agents/bench-027/offline-r01` evidence directory.
+
+Before live testing, provision the exact controlled return image in app0
+and record its verified handback. Provide the compatible P4 relay for the
+preserved-app0 series. The approved production VDPlet release and shared
+checkout retain their current selection. The timing comparison and live
+recovery cases remain open.
