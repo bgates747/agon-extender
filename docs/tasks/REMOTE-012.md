@@ -210,3 +210,15 @@ the tested P4, EMOS and MOSlet. The SD card's canonical recovery ROM is
 `/extender/recovery/emos/emos-v0.4.0.bin`. The provisioning run moved the
 existing FLASH-verified image on-card and compared the resulting file and
 active listener byte for byte on the Pi. The production handback passed.
+
+## Frozen resident ROM investigation
+
+- **REMOTE-012-012** — Compare the exact production v0.3.0 and released v0.4.0
+  Eirene link maps and eZ80 disassembly. Account for all 805 added bytes.
+- **REMOTE-012-013** — Trace receiver and MOSlet ownership. Identify code that
+  can move to foreground while EMOS continues receiving during SD writes.
+  Quantify candidate regions from linked instructions, distinguish estimates
+  from verified savings, and document what an optimization would have to pass.
+
+The investigation is offline. The released images and bench remain available
+to operators. Implementation of a different receiver is outside this audit.
