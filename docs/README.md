@@ -5,7 +5,7 @@ records checked workflows and remaining limits; the broader [AUDIT-009](tasks/AU
 historical review is incomplete. It must not require comparing old task amendments to determine
 current behavior. Dated evidence supports claims but is not a second manual.
 
-Production **v0.3.0** selects the qualified two-way SD transfer stack on
+Production **v0.4.0** selects the RTS/CTS streaming UART upload stack on
 the commissioned Olimex P4-PC bench. The [production release](../production/README.md)
 identifies the exact firmware, listener and host tools. The
 [mainboard SD guide](mainboard-sd.md) covers routine use.

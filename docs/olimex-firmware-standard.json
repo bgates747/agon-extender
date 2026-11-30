@@ -49,24 +49,24 @@
   },
   "emos": {
     "requirement": "Latest approved integrated EMOS covering merged Eirene public API slots and releasedRC3-style async output; unmerged proposals and private experimental APIs are not silently added",
-    "binding_status": "selected-qualified-olimex-parlio-v0.3.0",
-    "build_id": "agon-emos-eirene-r06-b2026-11-18-02-44-46Z",
+    "binding_status": "selected-qualified-olimex-uart-v0.4.0",
+    "build_id": "agon-emos-eirene-r06-b2026-11-30-02-37-21Z",
     "artifact": "ROM.bin",
     "bytes": 131072,
-    "sha256": "9b90b5d94ec6888d85ef1fa1acf23a82b2e0eb1f179b75f549863fbd72343673",
-    "source_commit": "abefa2f943eb3089c08d85bf39e48ebb4938f4bd",
+    "sha256": "2b25df28b964535027dee018f51ef1205ce7c5905c739b85944be3367dced8f4",
+    "source_commit": "3ab6d7fb37bccbe4efe966b10312e7bc4b1ca08f",
     "profile": {
       "EMOS_UART0_RFC25": 1,
       "network_parallel": false,
       "sd_parallel_read": true
     },
-    "map_sha256": "77e59750b4fb2fa58671c4ed4d5572f3d6242d0fed4fd6ef11b9187165f8be2e",
+    "map_sha256": "ed98b0bd2c1ab9db4a8171c3e2c371b67869d9bb74217462b131cab455eee590",
     "function_inventory": "olimex-emos-functions.md",
-    "retained_assets": "../dist/production/olimex-parlio-v0.3.0/runtime/emos",
+    "retained_assets": "../dist/production/olimex-uart-v0.4.0/runtime/emos",
     "eirene_reference_tag": "3.1.0_uart0_rc_3",
     "eirene_reference_commit": "97311c437093e416342a6c836cf9914f2ced027d",
     "merged_upstream_observed_commit": "3a7259c58bfa6f34f58afe24087f418cef0148e0",
-    "qualification_limit": "Accepted paired two-way storage and worked example on this Olimex. The inherited Eirene API survey does not claim exhaustive parity.",
+    "qualification_limit": "Two staged UART uploads on Olimex. See REMOTE-012.",
     "not_included": [
       "unmerged reset-vector setter61h",
       "unmerged buffered keyboard event poll62h",
@@ -75,32 +75,33 @@
     ],
     "update_policy": "Extender pins newer complete retained owner integration and updates function inventory when Eirene/EMOS standard advances; no per-test GitHEAD selection/rebuild",
     "prior_build": {
-      "build_id": "agon-emos-eirene-r04-b2026-11-06-09-02-21Z",
-      "sha256": "a25f1612f4aaa542c5488cf3266d968ad3d1d61e9df3b5ce2c680650f5d7a2ca",
-      "source_commit": "2c79c6006d6bcb0c2b3f9d8d6aae3ef4b36c730a",
-      "retained_assets": "../dist/bench-standards/emos-eirene-r04"
-    }
+      "build_id": "agon-emos-eirene-r06-b2026-11-18-02-44-46Z",
+      "sha256": "9b90b5d94ec6888d85ef1fa1acf23a82b2e0eb1f179b75f549863fbd72343673",
+      "source_commit": "abefa2f943eb3089c08d85bf39e48ebb4938f4bd",
+      "retained_assets": "../dist/production/olimex-parlio-v0.3.0/runtime/emos"
+    },
+    "sd_restore": "/extender/recovery/emos/emos-v0.4.0.bin"
   },
   "exceptions": "Explicit firmware-development or other-version compatibility purpose; restore affected components to current standards afterward",
   "unchanged": "Mainboard VDPlet, startup file, bootloader, partition tables and unrelated storage remain in place.",
   "production_selection": "../production/current.yaml",
   "p4": {
-    "source_commit": "be1d94329e55cc5e4243adbcdad73e3c530f9053",
-    "build_id": "port-008-upload-r05-b2026-11-18-03-43-16Z",
+    "source_commit": "a93f516976fbe275670362b51f680ca201d10095",
+    "build_id": "a93f5169 (tested P4 application)",
     "offset": "0x20000",
     "partition_bytes": 7340032,
     "write_bytes": 1769472,
     "application": "p4/agon_extender.bin",
     "write_image": "p4/app0-write.bin",
     "partition_table": "p4/partition-table.bin",
-    "retained_assets": "../dist/production/olimex-parlio-v0.3.0/runtime/p4",
+    "retained_assets": "../dist/production/olimex-uart-v0.4.0/runtime/p4",
     "application_pin": {
-      "bytes": 1768624,
-      "sha256": "539dc7176f079bc6c298c48352b7e94c54db654fb6fdbb9c42897370fb19834b"
+      "bytes": 1769184,
+      "sha256": "9d3236e7a606a03f2ed757bad4e0533f1c2dfc1109b3525c777c39a6db61b02e"
     },
     "write_pin": {
       "bytes": 1769472,
-      "sha256": "10d4b60a67888c2363e79ad29adbfd68d58a8638fd9013af413973655cb33ae4"
+      "sha256": "bdb36649b715d8440f88dff3866e59411af9447d63127995275ab60b25bddd8f"
     },
     "partition_table_pin": {
       "bytes": 3072,
@@ -108,12 +109,13 @@
     }
   },
   "listener": {
-    "source_commit": "b949b7505f121b58623a94b31bb9b53a75b7819f",
-    "build_id": "sdserve-v0.4.0-b2026-11-18-02-44-55Z",
+    "source_commit": "831257ea933a3e8f324c9f488eaaf0c7088ba675",
+    "build_id": "sdserve-v0.4.0-b2026-11-30-02-45-07Z",
     "sd_path": "/emos/sdserve.bin",
-    "file": "sd/emos/sdserve.bin",
-    "bytes": 26127,
-    "sha256": "98492acc7dcd29e484ef76c69026e8801375738c33c617ba61a94d8481151f08",
-    "retained_assets": "../dist/production/olimex-parlio-v0.3.0/runtime/sd/emos"
+    "file": "sdserve.bin",
+    "bytes": 26789,
+    "sha256": "2743b127ec8bf8b4de26037e23807631bd6e794ad56dc065a5a590b99b6357ea",
+    "retained_assets": "../dist/production/olimex-uart-v0.4.0/runtime/sd/emos",
+    "companion": "../production/companions/olimex-sdserve-v0.4.0-b2026-11-29-21-27-08Z.json"
   }
 }

@@ -16,7 +16,7 @@ The [operator procedure](../docs/operations/olimex-bench/README.md) lists the cu
    before the next ordinary slot opens.
 
 The [current release](current.yaml) selects the qualified Olimex bundle and
-the current mainboard companion. The [bundle manifest](bundles/olimex-parlio-v0.3.0/bundle.yaml)
+the current mainboard companion. The [bundle manifest](bundles/olimex-uart-v0.4.0/bundle.yaml)
 records the original qualification and immutable artifacts. The
 [mainboard companion manifest](companions/olimex-mainboard-vdplet-v0.1.4-alpha.yaml)
 records the mainboard application update, its physical smoke and the

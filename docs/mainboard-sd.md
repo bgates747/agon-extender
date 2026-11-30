@@ -1,9 +1,6 @@
 # Mainboard SD service operating guide
 
-Olimex production v0.3.0 uses checksum-free PARLIO for nonempty file payloads
-in both directions. P4 drives uploads to EMOS. EMOS drives downloads into the
-P4 staged snapshot. The Pi5 client exchanges whole files with P4 over HTTP.
-UART carries control records, including operations on empty files. Use the
+Olimex production v0.4.0 streams 512-byte upload blocks over UART1 from P4 to EMOS. The MOSlet owns both receive buffers and writes the SD file. The Pi stages whole files on P4. Use the
 [bench procedure](operations/olimex-bench/README.md) for commissioned jobs
 and the [selected component pins](mainboard-sd-tools.json) for exact builds.
 
@@ -12,15 +9,15 @@ and the [selected component pins](mainboard-sd-tools.json) for exact builds.
 At a verified Legacy prompt, start the canonical foreground listener.
 
 ```text
-EMOS sdserve --fast --parallel /
+EMOS sdserve --fast /
 ```
 
 The commissioned runner opens and exits the listener itself. For separately
 authorized direct operation, give every staged job a fresh local state path.
 
 ```sh
-.venv/bin/python scripts/sdcard_staged.py --url "$EXTENDER_URL" --state "$PUT_STATE" put local.bin /target.bin --activate --require-parallel
-.venv/bin/python scripts/sdcard_staged.py --url "$EXTENDER_URL" --state "$GET_STATE" get /source.bin local-new-file.bin --require-parallel
+.venv/bin/python scripts/sdcard_staged.py --url "$EXTENDER_URL" --state "$PUT_STATE" put local.bin /target.bin --activate --require-uart
+.venv/bin/python scripts/sdcard_staged.py --url "$EXTENDER_URL" --state "$GET_STATE" get /source.bin local-new-file.bin --require-uart
 ```
 
 Wait for each client to stop before opening another client session. Use the
@@ -53,14 +50,14 @@ startup read and EXIT pass both after installation and during120Hz controller
 traffic. See the [bounded comparison](tasks/INPUT-002/R14-COMPARISON.md). No new
 large-transfer or full coexistence qualification is implied.
 
-Olimex v0.3.0 runs the foreground `sdserve` EMOSlet in Legacy mode.
+Olimex v0.4.0 runs the foreground `sdserve` EMOSlet in Legacy mode.
 Separate development builds add automatic WebDAV jobs at an idle MOS prompt
 and application-initiated card transfers. Their bounded results belong to
 the exact builds in the qualification records below.
 
 | Method | Client / endpoint | Agon requirement | Status |
 |---|---|---|---|
-| Foreground staged listener | `scripts/sdcard_staged.py` and the bench runner | Start `EMOS sdserve --fast --parallel /` in Legacy | Olimex production v0.3.0 |
+| Foreground staged listener | `scripts/sdcard_staged.py` and the bench runner | Start `EMOS sdserve --fast /` in Legacy | Olimex production v0.4.0 |
 | Direct UART client | `scripts/sdcard.py`, P4 HTTP origin | Foreground listener in Legacy | Control, inspection and authorized compatibility or recovery |
 | Automatic staged mainboard files | HTTP/WebDAV, port 8081 | Eligible idle CLI; paired resident EMOS and `/emos/sdjob.bin`; mounted P4 staging card | Development; bounded Legacy/ExCom hardware pass |
 | Application-owned card transfer | Linked `emos_file_transfer()` helper | Application explicitly initiates its own transfer | Development; bounded bidirectional Legacy/ExCom hardware pass |
@@ -195,7 +192,7 @@ board reset is part of the wire API.
 
 ## Current MOSlet installation
 
-Production EMOS dispatches `EMOS sdserve --fast --parallel /` to
+Production EMOS dispatches `EMOS sdserve --fast /` to
 `/emos/sdserve.bin`. The older deployment record below describes the retained
 UART workflow.
 The maintained listener moved from `/mos` to `/emos`; bare `sdserve` is no longer

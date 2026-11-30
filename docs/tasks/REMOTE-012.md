@@ -202,3 +202,11 @@ MOS responded after the listener exited. The streaming candidate remains
 installed and Extender retains Olimex custody for Smith's review. Evidence
 is in `agents/remote012/hardware-stream-r01/` and the static accounting in
 `agents/remote012/stream-stack/`.
+
+## Production acceptance
+
+Smith accepted the exact streaming stack as v0.4.0. The release selector pins
+the tested P4, EMOS and MOSlet. The SD card's canonical recovery ROM is
+`/extender/recovery/emos/emos-v0.4.0.bin`. The provisioning run moved the
+existing FLASH-verified image on-card and compared the resulting file and
+active listener byte for byte on the Pi. The production handback passed.

@@ -1,46 +1,41 @@
 {
   "schema_version": 1,
   "role": "production Olimex staged file service",
-  "selection_scope": "Commissioned Olimex P4-PC, checksum-free PARLIO SD staging and result collection",
-  "bundle": "../production/bundles/olimex-parlio-v0.3.0/bundle.yaml",
-  "bundle_sha256": "5db98350a82c440b28ab260475cb4274c46f5840b7561648679544fd456e0942",
+  "selection_scope": "P4-staged UART file transfers on Olimex",
+  "bundle": "../production/bundles/olimex-uart-v0.4.0/bundle.yaml",
+  "bundle_sha256": "a1584e2e65f999690611396252f8c5bfa65998048e8ee28344817333e4ec5bae",
   "listener": {
-    "build_id": "sdserve-v0.4.0-b2026-11-18-02-44-55Z",
+    "build_id": "sdserve-v0.4.0-b2026-11-30-02-45-07Z",
     "software_identity": "sdserve-v0.4.0",
-    "source_commit": "b949b7505f121b58623a94b31bb9b53a75b7819f",
+    "source_commit": "831257ea933a3e8f324c9f488eaaf0c7088ba675",
     "path": "/emos/sdserve.bin",
-    "bytes": 26127,
-    "sha256": "98492acc7dcd29e484ef76c69026e8801375738c33c617ba61a94d8481151f08"
+    "bytes": 26789,
+    "sha256": "2743b127ec8bf8b4de26037e23807631bd6e794ad56dc065a5a590b99b6357ea"
   },
   "host_tools": [
     {
       "path": "scripts/sdcard.py",
-      "bytes": 19583,
-      "sha256": "f1cbf3e07be4b1218691a99d06df7bcf5d512d44eff2c62dc24473bb072050fa"
+      "bytes": 21620,
+      "sha256": "afed6de1bce1463b8d2afea6a5a55ee1dbdc14deae6cdcb8530eba5fdfd2d75d"
     },
     {
       "path": "scripts/sdcard_staged.py",
-      "bytes": 14064,
-      "sha256": "6574ec58be5cda3aa8cc4c36fd215fd3ee01f95b39d2ac33affaa221b5a9bf5b"
-    },
-    {
-      "path": "scripts/olimex_bench.py",
-      "bytes": 27087,
-      "sha256": "d7dcbb991b91306ec9f1c16f303883561431e3a87e7db6aeb7b3fb879cb2ed06"
+      "bytes": 16281,
+      "sha256": "57ee8d28b6cc3a802a7c792d03953bdd3f9ebedeabf7297c0afc8dc100c8c772"
     }
   ],
   "p4_worker": {
-    "build_id": "port-008-upload-r05-b2026-11-18-03-43-16Z",
-    "application_sha256": "539dc7176f079bc6c298c48352b7e94c54db654fb6fdbb9c42897370fb19834b"
+    "build_id": "a93f5169 (tested P4 application)",
+    "application_sha256": "9d3236e7a606a03f2ed757bad4e0533f1c2dfc1109b3525c777c39a6db61b02e"
   },
   "emos": {
-    "build_id": "agon-emos-eirene-r06-b2026-11-18-02-44-46Z",
-    "rom_sha256": "9b90b5d94ec6888d85ef1fa1acf23a82b2e0eb1f179b75f549863fbd72343673"
+    "build_id": "agon-emos-eirene-r06-b2026-11-30-02-37-21Z",
+    "rom_sha256": "2b25df28b964535027dee018f51ef1205ce7c5905c739b85944be3367dced8f4"
   },
   "operations": "mainboard-sd.md",
   "rollback": {
-    "listener_bytes": 24753,
-    "listener_sha256": "0566e17f18747c2e625d2450ce5324a2b1097bce323a5e4d70fad6dcb41cdff2",
-    "location": "../dist/production/olimex-parlio-v0.3.0/runtime/rollback/sd/emos/sdserve.bin"
+    "listener_bytes": 26996,
+    "listener_sha256": "f80f4b83e477c1b6d7fc0aaed44676822bdf0c3ef19549f3a117fbf26214fe88",
+    "location": "../dist/production/olimex-uart-v0.4.0/runtime/rollback/sd/emos/sdserve.bin"
   }
 }

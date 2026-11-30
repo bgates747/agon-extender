@@ -1,6 +1,13 @@
 # Current installation
 
-**v0.3.0** is the accepted production stack for two-way PARLIO on the
+**v0.4.0** selects the tested P4, EMOS and foreground listener for RTS/CTS-streamed 512-byte UART uploads on Olimex. [Immutable bundle](bundles/olimex-uart-v0.4.0/bundle.yaml) · [Operator restore paths](../docs/operations/olimex-bench/README.md#production-restore-images) · [Upload measurements](../docs/tasks/REMOTE-012.md#olimex-rtscts-streaming-results).
+
+The canonical SD recovery ROM is `/extender/recovery/emos/emos-v0.4.0.bin`. The local runtime and source archives are in `dist/production/olimex-uart-v0.4.0`. The runtime includes the prior production P4, EMOS and REMOTE-010 listener under `rollback/`. The mainboard companion remains VDPlet v0.1.4-alpha.
+
+## Earlier v0.3.0 installation
+
+
+**v0.3.0** was the production stack for two-way PARLIO on the
 commissioned Olimex P4-PC bench. The [current selection](current.yaml) pins
 the [immutable bundle](bundles/olimex-parlio-v0.3.0/bundle.yaml).
 Use **Production restore images** in the

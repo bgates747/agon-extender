@@ -1,13 +1,13 @@
 schema_version: 1
-production_version: v0.3.0
-git_tag: v0.3.0
-baseline_id: olimex-parlio-v0.3.0
+production_version: v0.4.0
+git_tag: v0.4.0
+baseline_id: olimex-uart-v0.4.0
 status: released
-bundle: bundles/olimex-parlio-v0.3.0/bundle.yaml
-bundle_sha256: 5db98350a82c440b28ab260475cb4274c46f5840b7561648679544fd456e0942
-archive_directory: ../dist/production/olimex-parlio-v0.3.0
-acceptance: ../docs/tasks/PORT-008/PRODUCTION-SD-PARALLEL-R03-RESULT.md
-scope: Commissioned Olimex P4-PC, checksum-free PARLIO SD staging and result collection
+bundle: bundles/olimex-uart-v0.4.0/bundle.yaml
+bundle_sha256: a1584e2e65f999690611396252f8c5bfa65998048e8ee28344817333e4ec5bae
+archive_directory: ../dist/production/olimex-uart-v0.4.0
+acceptance: ../docs/tasks/REMOTE-012.md
+scope: Olimex P4-PC staged UART uploads with 512-byte blocks and RTS/CTS
 prior_complete_installation: bundles/extender-installation-r02/bundle.yaml
 mainboard_companion: companions/olimex-mainboard-vdplet-v0.1.4-alpha.yaml
 mainboard_companion_sha256: d8b99fecc57dcb92062eab399160b64ed8a1da27d9873322781cae2cde679cbf
