@@ -279,6 +279,12 @@ slot and installed-image receipt agree. No programmer connection or FLASH
 write occurs on that path. Finish the series with one production restore.
 Use `return-production` to close a mainboard-only series after a failed arm.
 
+For a fixture that uses the production baseline, set `"firmware": {}`.
+Explicit production phases can also reuse the verified image across
+reservations. Preflight still checks the packet pins. At execution the
+runner compares them with the handback inventory and the retained proof,
+and checks any required OTA slot. RUN and handback use that original proof.
+
 For a stock FLASH leg, the Pi uses the commissioned FLASH v1.9 identity and
 checks its SD metadata.
 FLASH reads the candidate or restore file on the Agon SD card and prints its

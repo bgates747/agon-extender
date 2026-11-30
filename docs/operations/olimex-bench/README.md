@@ -139,6 +139,12 @@ requires zero firmware reads, backups, or flashes. The operator continues as
 sole operator through check-in. For the commissioned Pi5 setup, use the
 phase commands below.
 
+Production-only packets use `"firmware": {}`. If a packet explicitly lists
+an install or restore of a matching production image, the runner can reuse
+the verified inventory from the previous reservation. Any required OTA
+slot must match. The phase records the original verification receipt in
+`reused-install.json` and skips the write and firmware read.
+
 ## 3. Prepare firmware and load fixtures
 
 Go straight to staging when the test uses production firmware. For a custom

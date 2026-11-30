@@ -840,10 +840,14 @@ class Bench:
                 raise RuntimeError("The Agon Flash backend does not retry firmware writes")
             self.firmware_ota(ota, selection, job_root or self.out.parent)
             return
+        spec = self.kit["firmware"][component]
+        inventory = bench_process.read(self.config["inventory"])
+        if not retry and (receipt := self.production_receipt(inventory, component, spec, selection)):
+            self.record_firmware_reuse(receipt)
+            return
         self.validate_ports()
         self.idle()
         before = self.keyboard()
-        spec = self.kit["firmware"][component]
         image = pinned(spec[f"{selection}_write"])
         original = spec.get(f"{selection}_app", spec[f"{selection}_write"])
         role, hash_field = INVENTORY[component]
@@ -926,7 +930,60 @@ class Bench:
         if path and owner:
             return {"lease": reports.lease(path, owner), "mainboard": self.config["mainboard_mac"]}
 
+    def production_receipt(self, inventory, component, spec, selection):
+        if inventory.get("ready_claim") is not True or inventory.get("pending_operation"):
+            return None
+        role, field = INVENTORY[component]
+        entry = inventory.get(role, {})
+        if entry.get("status") != "verified-standard":
+            return None
+        standard = bench_process.read(ROOT / "docs/olimex-firmware-standard.json")
+        if component == "mainboard":
+            pin = spec[f"{selection}_app"]
+            release = standard["vdp"]
+            if (pin["sha256"] != release["sha256"] or pin["bytes"] != release["bytes"]
+                    or pin["sha256"] != entry.get("sha256")
+                    or spec[f"{selection}_slot"] not in (None, entry.get("slot"))):
+                return None
+            try:
+                proof = olimex_vdp_ota.installed(inventory, spec, selection)
+            except (OSError, KeyError, ValueError, RuntimeError):
+                return None
+            table = pinned(spec["partition_table"]).ljust(0x1000, b"\xff")
+            if proof.get("partition_table_sha256") == sha256(table).hexdigest():
+                return proof["verification_receipt"]
+            return None
+
+        release = standard[component]
+        write = spec[f"{selection}_write"]
+        pin = spec.get(f"{selection}_app", write)
+        if component == "p4":
+            if (spec["partition_table"]["sha256"] != release["partition_table_pin"]["sha256"]
+                    or write["sha256"] != release["write_pin"]["sha256"]):
+                return None
+            release = release["application_pin"]
+        if (pin["sha256"] != release["sha256"] or pin["bytes"] != release["bytes"]
+                or pin["sha256"] != inventory["components"].get(field)):
+            return None
+        try:
+            proof = bench_process.read(entry["verification_receipt"])
+        except (OSError, KeyError, ValueError):
+            return None
+        required = {"component": role, "sha256": pin["sha256"], "bytes": pin["bytes"],
+                    "verified_extent_sha256": write["sha256"], "verified_extent_bytes": write["bytes"],
+                    "boot_cli_ready": True}
+        if all(entry.get(key) == proof.get(key) == value for key, value in required.items()):
+            return entry["verification_receipt"]
+        return None
+
+    def record_firmware_reuse(self, receipt):
+        bench_process.record(self.out / "reused-install.json", {"verification_receipt": receipt})
+
     def reusable_install(self, inventory, spec):
+        if path := self.production_receipt(inventory, "mainboard", spec, "candidate"):
+            if all(self.production_receipt(inventory, component, partner, "candidate")
+                   for component, partner in self.kit["firmware"].items() if component != "mainboard"):
+                return path
         entry = inventory.get("native_vdp") or {}
         custody = self.install_custody()
         if (not custody or inventory.get("pending_operation") or entry.get("custody") != custody
@@ -955,8 +1012,12 @@ class Bench:
         if not verify_only and selection == "candidate" and entry.get("reuse"):
             if self.reusable_install(inventory, spec) != entry["reuse"]:
                 raise RuntimeError("Installation changed after staging for reuse")
-            bench_process.record(self.out / "reused-install.json", {"verification_receipt": entry["reuse"]})
+            self.record_firmware_reuse(entry["reuse"])
             return
+        if not verify_only and selection == "restore":
+            if path := self.production_receipt(inventory, "mainboard", spec, selection):
+                self.record_firmware_reuse(path)
+                return
         expected_companions = dict(entry["companions"])
         if mode := getattr(self, "firmware_proof", None):
             for role, field in olimex_vdp_ota.COMPANIONS.items():
@@ -1059,7 +1120,7 @@ class Bench:
             if reuse.exists():
                 receipt = Path(bench_process.read(reuse)["verification_receipt"])
                 if self.reusable_install(inventory, ota) != str(receipt):
-                    raise RuntimeError("The reused install is no longer current under this reservation")
+                    raise RuntimeError("The reused install no longer matches the verified firmware inventory")
             olimex_vdp_ota.installed(inventory, ota, "candidate", receipt_path=receipt)
         handoff = job.get("listener_handoff")
         offboard = getattr(self, "offboard", None)
@@ -1314,10 +1375,15 @@ class Bench:
         ota = olimex_vdp_ota.spec_for(self.kit)
         production_slot = None
         for component, spec in self.kit["firmware"].items():
+            folder = restores.get(component)
+            receipt = folder / "independent-verification.json" if folder is not None else None
+            if folder is not None and (reuse := folder / "reused-install.json").is_file():
+                receipt = Path(bench_process.read(reuse)["verification_receipt"])
+                role, _ = INVENTORY[component]
+                if receipt != Path(inventory[role]["verification_receipt"]):
+                    raise RuntimeError(f"Reused production verification changed for {role}")
             if spec is ota:
-                receipt = restores.get(component)
-                verified = olimex_vdp_ota.installed(inventory, ota, "restore", receipt_path=(
-                    receipt / "independent-verification.json" if receipt is not None else None))
+                verified = olimex_vdp_ota.installed(inventory, ota, "restore", receipt_path=receipt)
                 production_slot = verified["slot"]
                 continue
             role, hash_field = INVENTORY[component]
@@ -1326,7 +1392,7 @@ class Bench:
                 raise RuntimeError(f"Inventory differs from production for {role}")
             if component not in restores:
                 continue
-            receipt = bench_process.read(restores[component] / "independent-verification.json")
+            receipt = bench_process.read(receipt)
             if (receipt["sha256"] != expected or not receipt["boot_cli_ready"]
                     or receipt["verified_extent_sha256"] != spec["restore_write"]["sha256"]):
                 raise RuntimeError(f"Missing verified production restore for {role}")

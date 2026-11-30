@@ -234,6 +234,89 @@ class Firmware(unittest.TestCase):
         self.b.handback.assert_not_called()
         self.assertEqual(bench_process.read(self.b.config["inventory"])["pending_operation"]["selection"], "restore")
 
+    def test_standard_mainboard_reuses_prior_handback_for_install_and_restore(self):
+        spec = dict(self.spec, candidate_app=self.spec["restore_app"], candidate_slot=None)
+        self.b.kit["firmware"]["mainboard"] = spec
+        pin = spec["restore_app"]
+        path = self.root / "previous-reservation.json"
+        record = {"component": "native_vdp", "sha256": pin["sha256"], "bytes": pin["bytes"],
+                  "verified_extent_bytes": pin["bytes"], "verified_extent_sha256": pin["sha256"],
+                  "boot_cli_ready": True, "status": "verified-standard", "slot": 1,
+                  "address": hex(ota.SLOTS[1]), "verification_receipt": str(path),
+                  "partition_table_sha256": sha256(b"partition_table".ljust(4096, b"\xff")).hexdigest()}
+        self.inventory.update(native_vdp=record, ready_claim=True)
+        self.inventory["components"]["native_vdp_sha256"] = pin["sha256"]
+        bench_process.record(path, record)
+        self.b.update_inventory(self.inventory)
+        (self.root / "docs").mkdir()
+        bench_process.record(self.root / "docs/olimex-firmware-standard.json", {"vdp": pin})
+        (self.root / "stage").mkdir()
+        with (patch.object(runner, "ROOT", self.root),
+              patch.object(ota, "replace") as writer, patch.object(ota, "compact_verify") as usb):
+            self.assertEqual(self.b.reusable_install(self.inventory, spec), str(path))
+            self.assertIsNone(self.b.reusable_install(self.inventory, dict(spec, candidate_slot=0)))
+            self.assertIsNone(self.b.reusable_install(dict(self.inventory, pending_operation={"component": "native_vdp"}), spec))
+            self.assertIsNone(self.b.reusable_install(dict(self.inventory, ready_claim=False), spec))
+            self.assertIsNone(self.b.reusable_install(self.inventory, self.spec))
+            self.b.out = self.root / "stage"
+            self.b.install_dir = "/extender/install/test"
+            self.b.kit.update(schema=3, transfer="uart", fixtures=[])
+            with (patch.object(ota, "cached_app", return_value=None),
+                  patch.object(self.b, "stage_uart") as stage_uart):
+                self.b.stage()
+                self.assertEqual(stage_uart.call_args.args[0], {
+                    ota.staging_path(self.b, "restore"): b"restore_app"})
+            self.assertEqual(bench_process.read(self.b.out / "flash-entry.json")["reuse"], str(path))
+            self.b.out = self.root / "install-mainboard"
+            self.b.out.mkdir()
+            self.b.firmware("mainboard", "candidate")
+            self.assertEqual(bench_process.read(self.b.out / "reused-install.json")["verification_receipt"], str(path))
+            self.b.out = self.root / "restore-mainboard"
+            self.b.out.mkdir()
+            self.b.firmware("mainboard", "restore")
+            restore = self.b.out
+            self.b.out = self.root / "handback"
+            self.b.out.mkdir()
+            self.b.verify_mos = self.b.keyboard = MagicMock(return_value={})
+            runner.Bench.handback(self.b, {"mainboard": restore})
+            self.assertEqual(bench_process.read(self.b.out / "handback.json")["production_mainboard_slot"], 1)
+            writer.assert_not_called()
+            usb.assert_not_called()
+
+    def test_production_p4_and_emos_reuse_prior_handback(self):
+        (self.root / "docs").mkdir()
+        with patch.object(runner, "ROOT", self.root):
+            for component in ("emos", "p4"):
+                with self.subTest(component=component):
+                    role, field = runner.INVENTORY[component]
+                    pin = self.spec["restore_app"]
+                    proof = self.root / f"{component}-old-proof.json"
+                    record = {"component": role, "sha256": pin["sha256"], "bytes": pin["bytes"],
+                              "verified_extent_sha256": pin["sha256"], "verified_extent_bytes": pin["bytes"],
+                              "boot_cli_ready": True, "status": "verified-standard", "verification_receipt": str(proof)}
+                    bench_process.record(proof, record)
+                    self.inventory.update({role: record, "ready_claim": True})
+                    self.inventory["components"][field] = pin["sha256"]
+                    self.b.update_inventory(self.inventory)
+                    spec = {f"{selection}_write": pin for selection in ("candidate", "restore")}
+                    spec["partition_table"] = self.spec["partition_table"]
+                    release = pin if component == "emos" else {
+                        "application_pin": pin, "write_pin": pin, "partition_table_pin": spec["partition_table"]}
+                    (self.root / "docs/olimex-firmware-standard.json").write_text(json.dumps({component: release}))
+                    self.b.kit["firmware"] = {component: spec}
+                    with (patch.object(runner, "flash_mos") as mos, patch("olimex_p4_app.replace") as p4):
+                        for selection in ("candidate", "restore"):
+                            self.b.out = self.root / f"{component}-{selection}"
+                            self.b.out.mkdir()
+                            self.b.firmware(component, selection)
+                            self.assertEqual(bench_process.read(self.b.out / "reused-install.json")["verification_receipt"], str(proof))
+                        mos.assert_not_called()
+                        p4.assert_not_called()
+                    bench = self.b
+                    bench.validate_ports.assert_not_called()
+                    proof.write_text(json.dumps(dict(record, boot_cli_ready=False)))
+                    self.assertIsNone(bench.production_receipt(self.inventory, component, spec, "restore"))
+
     def test_same_candidate_after_guest_failure_and_revised_packet(self):
         self.b.out = self.root / "install-mainboard"
         self.b.out.mkdir()
