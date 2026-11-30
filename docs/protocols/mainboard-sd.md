@@ -68,6 +68,25 @@ stock onboard VDP. Existing F7 console control, 81 keyboard, 88 settings and
 An incomplete envelope has a 250ms total assembly deadline. No interleaving
 inside a record; a full 240-byte return record takes about 2.1ms on this UART.
 
+### Experimental 512-byte UART1 upload
+
+The foreground fast listener probes sdlink operation 11 and advertises
+HELLO capability `0x0400` only when the resident gateway accepts it. An
+updated P4 staged-upload worker uses that bit to select 512 file bytes per
+logical WRITE. The worker uses the ordinary 212-byte limit with older
+listeners. The direct host client and download path keep their current limits.
+
+The P4 console owner sends a logical WRITE longer than 240 bytes as consecutive
+`8D` envelopes. Each has a one-byte envelope length followed by `FE`, a
+zero-based fragment index, and up to 238 bytes of the logical record. The
+logical WRITE still has its existing 20-byte SD header, transfer ID and offset.
+An index-zero fragment starts or restarts EMOS assembly. EMOS publishes only
+a complete ordered WRITE to sdserve. The listener sends one ordinary reply
+after the file write for the whole logical request. Retry retains the same
+session and sequence, so the existing reply cache prevents a second write.
+FINISH still syncs and closes the file before activation. Fast mode remains
+checksum-free.
+
 EMOS admission/copy must be bounded, including pointer/capacity checks in
 the permitted caller region. Current `emos_sdlink.c` bounds complete buffers to
 `0x040000 <= address < 0x0B8000`, including the MOSlet region, with containment

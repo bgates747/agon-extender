@@ -61,5 +61,30 @@ partial block also takes one acknowledgement. This task measures the upload
 direction. Existing downloads, UART framing for unrelated traffic, and
 EMOS ownership remain in force.
 
-- [ ] **REMOTE-012-006 — Implement negotiated block upload.** Keep the private UART1 length byte. Send one logical fast WRITE as consecutive bounded fragments and collect one reply at the P4. EMOS assembles fragments only under an opted-in foreground listener, with bounds and fragment ordering checks. Stock peers retain the existing WRITE exchange. Keep fast mode checksum-free.
+- [x] **REMOTE-012-006 — Implement negotiated block upload.** Keep the private UART1 length byte. Send one logical fast WRITE as consecutive bounded fragments and collect one reply at the P4. EMOS assembles fragments only under an opted-in foreground listener, with bounds and fragment ordering checks. Stock peers retain the existing WRITE exchange. Keep fast mode checksum-free.
 - [ ] **REMOTE-012-007 — Test the wire change.** Verify one reply per logical block, exact data and final tail, incompatible peer handling, truncated and out-of-order fragments, duplicate requests, and write/FINISH failure. Build and compare the matched P4, EMOS and listener set before qualifying on Olimex.
+
+### Offline block-exchange results
+
+The host integration test runs the P4 transfer engine and queue against
+sdserve with the capability both enabled and disabled. It checks exact saved
+bytes, unchanged downloads, and one reply per WRITE. For 1.10 MB it observes
+2,149 WRITE replies with the capability and 5,189 without it. Both counts
+exclude the four session and transaction control replies. The resident
+gateway harness rejects incomplete and misordered fragments, then delivers
+a complete 540-byte logical record once. The existing listener and parallel
+file-policy regressions passed.
+
+The production-derived Eirene r06 receiver is `a124920` and the foreground
+listener is `fb64109` in agon-emos. The Eirene ROM links at 130,674 bytes
+and passes the native startup, UART, keyboard, PARLIO and ownership checks.
+The foreground MOSlet links at 27,215 bytes. These are offline candidates.
+The earlier Olimex timings apply only to disk-write batching. A physical
+test of the block protocol needs a matched P4, Eirene and listener packet
+and the corresponding production return.
+
+The native ESP-IDF P4-PC compile and build validation passed with the
+ordinary console profile. The local output is under
+`agents/remote012/p4-block-native/`, marked `UNVERSIONED-DO-NOT-DEPLOY`.
+It proves the console code compiles for P4-PC. Commissioning still needs
+a named P4 candidate with the production options and a matched Olimex run.
