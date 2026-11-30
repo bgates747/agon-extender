@@ -100,7 +100,18 @@ offboard evidence carried the wrong job hash. The corrected test
 constructs both receipts from the actual packet digest. O07 and O10
 passed their focused rerun and the final full matrix.
 
-The legacy installed inventory needs a host-only board binding from the
-commissioned config and verified handback before this candidate can reuse
-that inventory across reservations. The existing shared checkout and
-inventory were left in place. Physical cases remain pending.
+The legacy inventory was bound to the verified production handback and
+commissioned board configuration on the host before the physical matrix.
+The shared checkout was refreshed to `295d586e` before the reservation.
+
+## Physical execution record
+
+| Case | Verified result |
+| --- | --- |
+| 016-P01 | Passed. One 8,532-byte fixture upload. Two distinct attempts each collected 96 report bytes. The second publication replaced the first with zero repeat uploads, and four exact SD removals were receipted. MOS handback and check-in passed. |
+| 016-P02 | Passed under a fresh grant. Explicit install and restore phases for VDPlet, EMOS and P4 reused their original receipts. Zero firmware payload bytes, writes or USB firmware sessions. The verified mainboard image stayed on app1. |
+| 016-P03 | Passed. The previously qualified branded R32 candidate was the sole firmware upload at 1,080,384 bytes. Both fixture attempts passed. The two actual writes selected app0 and restored production to app1, respectively. The restore used the published SD copy with zero firmware upload bytes. Both compact verifications succeeded on their first sync attempt. MOS handback and check-in passed. |
+| 016-P04 | Passed. The production-only fixture saved two 48-byte token-bound reports for PC pickup. The PC copied one 8,159-byte fixture to the card and reused both published firmware paths. The offboard packet reused the verified installed-image receipt for install and restore. It ran once, wrote one 20-byte report, and used zero UART payload bytes or USB firmware sessions. The PC retrieved and validated the report. The card was returned and fresh MOS was verified before final check-in. After the scheduler released the bench, host import validated both token-bound reports against the original deferred attempt without rerunning the fixture. |
+
+Local phase and handback receipts are under
+`agents/bench-025/physical-matrix-r01/`.

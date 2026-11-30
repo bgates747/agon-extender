@@ -7,7 +7,7 @@ after the Pi has safely recorded it. Smith approved the plan on November 27,
 2026, with the revised D03 cleanup rule below.
 Extender owns the shared design and runner. Nurples owns its pilot fixture.
 The two-run hardware pilot passed on November 30. The commissioned shared
-runner is `227ce22e`. Historical SD backlog review remains open under item 006.
+runner is `295d586e`. Historical SD backlog review remains open under item 006.
 
 ## Starting evidence
 
@@ -415,7 +415,10 @@ schedule zero payload bytes. Stop for review before implementation.
   Smith froze the protocol. All 14 offline cases and 212 regression tests
   passed on candidate `295d586e` after the fix for wrong-board reuse and
   a focused rerun. The protocol records the board binding needed for the
-  legacy inventory before the physical cases.
+  legacy inventory before the physical cases. Smith then authorized the
+  binding and physical suite. The new inventory binding used the retained
+  verified handback, and all four physical cases passed at `295d586e`.
+  Production was returned to app1 and the scheduler confirmed check-in.
 
 ## Implementation freeze
 
