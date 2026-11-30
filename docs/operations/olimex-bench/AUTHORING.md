@@ -65,9 +65,14 @@ when reviewing the run.
      `restore_app`, `candidate_write` and `restore_write` pins.
      The owner supplies the commissioned layout and write extent. Each
      write file contains its application padded to that extent with `0xff`.
-5. Run the bench runner's offline `preflight` from the checkout root.
+5. Generate the versioned packet with `prepare-job`, then run offline
+   `preflight` from the checkout root with the output and its SHA-256.
+   The generator validates the template, checks its own checkout against
+   the generating Git revision, and writes a new file with the `runner`
+   record. The record contains the runner contract and full generating Git
+   revision. Keep the original template as input to future generations.
    Confirm that it lists the expected phases. Preflight checks the current
-   transfer and mainboard FLASH restrictions, local inputs, and phase
+   runner contract, transfer and mainboard FLASH restrictions, local inputs, and phase
    selection. Name each fixture input that needs staging and each original
    report to retrieve. For a long transfer, use the documented offboard or
    deferred path if it fits the job. Preserve the manifest hash with the job.
@@ -90,18 +95,26 @@ make -C docs/operations/olimex-bench/example AGONDEV_TOOLCHAIN=/path/to/agondev
 
 Without that override, the Makefile uses `agondev-config --prefix` from
 the operator's PATH. Copy the resulting `bin/OLIMT2.bin` into the job
-directory. Copy [job.example.json](example/job.example.json) to a new job
-manifest, fill in the local artifact path and the two commissioned SD
+directory. Copy [job.example.json](example/job.example.json) to a job
+template, fill in the local artifact path and the two commissioned SD
 identity hashes, and replace the example artifact size and hash with
 `wc -c` and `sha256sum` results. The example uses `040000` and places
 the fixture and result under `/test/olimex-authoring`. Keep the result path
 in the C source and the manifest in sync.
 
 ```bash
-sha256sum path/to/job.json
+.venv/bin/python scripts/olimex_bench.py --job path/to/job.template.json \
+  --write-job path/to/job.json prepare-job
 .venv/bin/python scripts/olimex_bench.py --job path/to/job.json \
   --sha256 JOB_SHA256 --config BENCH.local.json preflight
 ```
+
+Use the `sha256` returned by `prepare-job`. Run the same generation command
+from project automation before handing its packet to the operator. Leave
+generation of the `runner` record to the commissioned runner. Contract
+compatibility is separate from the exact commissioned checkout used to execute
+the packet. When a contract becomes incompatible, assign a new number and
+remove the deprecated number from the runner's supported set.
 
 The production-only example yields `stage`, `run` and `handback`.
 The runner sends the program through P4 over UART. After the fixture
@@ -283,6 +296,10 @@ records `reused-install.json` when the board, grant, companions, selected
 slot and installed-image receipt agree. No programmer connection or FLASH
 write occurs on that path. Finish the series with one production restore.
 Use `return-production` to close a mainboard-only series after a failed arm.
+For a new production-return packet whose fixture inputs have been retired,
+version the template with `prepare-job --for-production-return`. The
+generator validates the production FLASH pins independently of those fixture
+inputs. Keep the original packet and evidence with the failed run.
 
 For a fixture that uses the production baseline, set `"firmware": {}`.
 Explicit production phases can also reuse the verified image across

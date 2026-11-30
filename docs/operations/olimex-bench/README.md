@@ -368,8 +368,9 @@ this job changes.
 ```
 
 The offline command checks the local interpreter dependencies for the selected
-firmware and prints the applicable phases in order. Prepare before the slot
-opens. Use the phase command below directly for short work or as the command
+firmware and prints the applicable phases in order. It returns exit status
+`3` for a missing, malformed or unsupported runner contract. Prepare before
+the slot opens. Use the phase command below directly for short work or as the command
 passed to the Pi service for longer work. Keep the same job, config and evidence
 directory throughout. Use your chat ID as the operator value.
 
@@ -377,6 +378,16 @@ The phase runner uses a shared operation lock and the bench's local devices
 and services. Use the [command route for your session](#check-the-commissioned-operator-files-and-pi-sender)
 for either a direct phase launch or a Pi service launch. The offline
 `preflight` uses only local job inputs.
+
+An offline runner-version rejection authorizes the operator to update the
+project's packet generator, manifest and launcher to the current commissioned
+standard while keeping the reservation. Keep the rejection in the job log.
+Generate a fresh manifest with the [packet preparation command](AUTHORING.md#worked-example),
+bind its new SHA-256 in the launcher and rerun offline preflight. This
+compatibility correction requires no check-in, alert or new approval from
+Smith. Proceed within the original job authorization after preflight passes.
+Keep already-dispatched manifests, receipts and the commissioned revision for
+their continuation or recovery.
 
 ```bash
 .venv/bin/python scripts/olimex_bench.py --job JOB.json --sha256 JOB_SHA256 \

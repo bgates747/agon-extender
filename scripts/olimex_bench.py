@@ -3,6 +3,7 @@
 
 import argparse
 from contextlib import contextmanager, nullcontext
+from copy import deepcopy
 import fcntl
 from hashlib import sha256
 import json
@@ -21,6 +22,7 @@ import olimex_p4_app
 import olimex_sd_stage as incremental
 import olimex_vdp_ota
 import olimex_firmware_status as firmware_status
+import olimex_operator_ready
 import olimex_reports as reports
 from olimex_publication import ReportSet
 from olimex_cli import LIMIT, Observer, completion_markers, marker_bytes, report_run_result
@@ -45,6 +47,53 @@ PRESERVED = (STARTUP, SD_LISTENER)
 LISTENER = "EMOS sdserve --fast /"
 PARALLEL_LISTENER = "EMOS sdserve --fast --parallel /"
 DEFAULT_SCHEMA = 3
+# Keep a contract supported while packets generated on it retain their meaning.
+RUNNER_CONTRACT = 1
+SUPPORTED_RUNNER_CONTRACTS = {1}
+RUNNER_VERSION_EXIT = 3
+
+
+class RunnerVersionError(ValueError):
+    def __init__(self, reason):
+        super().__init__(
+            f"Runner version rejected: {reason}. Keep the reservation, update the project scripts, "
+            "regenerate with prepare-job from the commissioned runner and rerun offline preflight."
+        )
+
+
+def require_runner_version(kit):
+    if not isinstance(kit, dict) or "runner" not in kit:
+        raise RunnerVersionError("missing generator record")
+    runner = kit["runner"]
+    if (not isinstance(runner, dict) or set(runner) != {"contract", "revision"}
+            or type(runner["contract"]) is not int or not isinstance(runner["revision"], str)
+            or not re.fullmatch(r"[0-9a-f]{40}", runner["revision"])):
+        raise RunnerVersionError("invalid generator contract or Git revision")
+    if runner["contract"] not in SUPPORTED_RUNNER_CONTRACTS:
+        supported = ", ".join(map(str, sorted(SUPPORTED_RUNNER_CONTRACTS)))
+        raise RunnerVersionError(f"unsupported contract {runner['contract']} (accepted: {supported})")
+
+
+def validate_production_return(kit):
+    ota = olimex_vdp_ota.spec_for(kit)
+    if not ota or set(kit["firmware"]) != {"mainboard"}:
+        raise ValueError("Standalone production return requires a mainboard-only FLASH packet")
+    olimex_vdp_ota.validate(ota, pinned, production_return=True)
+
+
+def prepare_job(source, destination, *, production_return=False):
+    kit = bench_process.read(source)
+    revision = olimex_operator_ready.git("rev-parse", "HEAD").decode().strip()
+    olimex_operator_ready.checkout_snapshot(revision)
+    kit["runner"] = {"contract": RUNNER_CONTRACT, "revision": revision}
+    require_commissioned_policy(kit)
+    if production_return:
+        validate_production_return(deepcopy(kit))
+    else:
+        preflight(deepcopy(kit))
+    bench_process.record(destination, kit)
+    return {"job": str(destination), "sha256": sha256(destination.read_bytes()).hexdigest(),
+            "runner": kit["runner"]}
 
 
 def pinned(specification):
@@ -252,6 +301,7 @@ def stage_seconds(kit):
 
 
 def preflight(kit):
+    require_runner_version(kit)
     schema = kit.get("schema", DEFAULT_SCHEMA)
     if schema not in (1, 2, 3) or set(kit["firmware"]) - set(COMPONENTS):
         raise ValueError("Unsupported bench job or component")
@@ -1910,7 +1960,11 @@ def recovery_history(args, kit, failed, owner, binding):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--job", required=True, type=Path)
-    parser.add_argument("--sha256", required=True)
+    parser.add_argument("--sha256", help="Exact prepared manifest SHA-256 for every phase except prepare-job")
+    parser.add_argument("--write-job", type=Path, metavar="OUTPUT",
+                        help="Write a fresh versioned manifest in prepare-job")
+    parser.add_argument("--for-production-return", action="store_true",
+                        help="Prepare a FLASH production return without requiring retired fixture artifacts")
     parser.add_argument("--config", type=Path)
     parser.add_argument("--out", type=Path)
     parser.add_argument("--offboard-stage", nargs=3, metavar=("DIR", "MANIFEST_SHA256", "RECEIPT_SHA256"),
@@ -1930,6 +1984,13 @@ def main():
                         help="Restore or hand back while skipping only fixture phases that never started")
     parser.add_argument("phase")
     args = parser.parse_args()
+    if args.phase == "prepare-job":
+        if not args.write_job or args.sha256:
+            parser.error("prepare-job takes --job TEMPLATE and --write-job OUTPUT")
+        print(json.dumps(prepare_job(args.job, args.write_job, production_return=args.for_production_return)))
+        return 0
+    if not args.sha256 or args.write_job or args.for_production_return:
+        parser.error("Supply --sha256 for execution; --write-job and --for-production-return are for prepare-job")
     if args.write_offboard_plan and (args.phase != "preflight" or args.offboard_stage):
         parser.error("--write-offboard-plan requires offline preflight before any offboard copy")
     raw = args.job.read_bytes()
@@ -1939,8 +2000,10 @@ def main():
     phase = args.phase.removeprefix("worker-")
     if args.close_series and not (phase.startswith("restore-") or phase == "handback"):
         parser.error("--close-series applies only to restore and handback")
-    config = bench_process.read(args.config) if args.config else None
     import_phase = re.fullmatch(rf"import-({ATTEMPT_PHASE})-(0[1-9]|[1-9][0-9])", args.phase)
+    if phase != "verify-mos" and not (import_phase or args.import_reports):
+        require_runner_version(kit)
+    config = bench_process.read(args.config) if args.config else None
     if import_phase or args.import_reports:
         if not (import_phase and args.import_reports and args.config and args.out) or args.defer_results:
             parser.error("PC report import needs --import-reports, --config, --out and import-run-ID-NN")
@@ -1954,10 +2017,7 @@ def main():
     if phase != "verify-mos":
         require_commissioned_policy(kit)
         if phase == "return-production":
-            ota = olimex_vdp_ota.spec_for(kit)
-            if not ota or set(kit["firmware"]) != {"mainboard"}:
-                parser.error("Standalone production return requires a mainboard-only FLASH packet")
-            olimex_vdp_ota.validate(ota, pinned, production_return=True)
+            validate_production_return(kit)
         else:
             order = preflight(kit)
     if (args.offboard_stage or args.write_offboard_plan) and "incremental_stage" in kit:
@@ -2161,4 +2221,8 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except RunnerVersionError as error:
+        print(error, file=sys.stderr)
+        sys.exit(RUNNER_VERSION_EXIT)

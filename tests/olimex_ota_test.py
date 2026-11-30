@@ -556,6 +556,7 @@ class OffboardStage(TestCase):
                     "results": [self.report], "address": "040000", "success": "REPORT SAVED",
                     "failure": "FAIL", "seconds": 10}
         self.kit = {"transfer": "uart", "namespace": "demo", "preserve": {"/autoexec.txt": "a" * 64},
+                    "runner": {"contract": bench.RUNNER_CONTRACT, "revision": "a" * 40},
                     "firmware": {"mainboard": {"method": "agon-flash", "candidate_app": self.app,
                                                "restore_app": self.app}},
                     "fixtures": [self.job]}

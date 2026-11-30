@@ -14,7 +14,7 @@ from unittest.mock import MagicMock, patch
 import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from olimex_bench import Bench, fixture_inputs, preflight
+from olimex_bench import Bench, RUNNER_CONTRACT, fixture_inputs, preflight
 from olimex_cli import CliError, Observer, command_result, find_witness, rename_result
 from olimex_flash import (
     check_app0, check_extent, configure_flash_size, flash_application, program_mainboard,
@@ -351,6 +351,8 @@ class TestOta(unittest.TestCase):
 
 
 class TestBench(unittest.TestCase):
+    RUNNER = {"contract": RUNNER_CONTRACT, "revision": "a" * 40}
+
     def test_native_listener_handoff_packet_and_invocation(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -371,7 +373,7 @@ class TestBench(unittest.TestCase):
                 "uart_end": {"prefix": "PNT ", "line": "PNT end retained=128", "seconds": 30},
                 "listener_handoff": {"sd_path": arm + "/run.txt", "source": pin("run.txt", batch)},
             }
-            kit = {"fixtures": [job], "namespace": "demo", "firmware": {},
+            kit = {"fixtures": [job], "namespace": "demo", "firmware": {}, "runner": self.RUNNER,
                    "preserve": {"/autoexec.txt": "0" * 64, "/emos/sdserve.bin": "0" * 64}}
             with self.assertRaisesRegex(ValueError, "Listener handoff requires"):
                 preflight(kit)
@@ -427,7 +429,7 @@ class TestBench(unittest.TestCase):
             fixtures[1]["inputs"] = [
                 {"sd_path": "/test/demo/ground/GROUND.ON", "source": pin(marker)},
             ]
-            kit = {"fixtures": fixtures, "namespace": "demo", "firmware": {}, "transfer": "parlio",
+            kit = {"fixtures": fixtures, "namespace": "demo", "firmware": {}, "transfer": "parlio", "runner": self.RUNNER,
                    "preserve": {"/autoexec.txt": "0" * 64, "/emos/sdserve.bin": "0" * 64}}
             self.assertEqual(preflight(kit), ["stage", "run-full", "run-ground", "handback"])
             bench = Bench.__new__(Bench)
@@ -602,7 +604,7 @@ class TestBench(unittest.TestCase):
                 "address": "040000", "seconds": 5, "success": "PASS", "failure": "FAIL",
                 "expected_agon": ["result"],
             }
-            bench.kit = {"fixture": job, "namespace": "demo", "firmware": {},
+            bench.kit = {"fixture": job, "namespace": "demo", "firmware": {}, "runner": self.RUNNER,
                          "preserve": {"/autoexec.txt": "0" * 64, "/emos/sdserve.bin": "0" * 64}}
             self.assertEqual(preflight(bench.kit), ["stage", "run", "handback"])
             bench.stage_uart = MagicMock()
@@ -639,7 +641,7 @@ class TestBench(unittest.TestCase):
             folder = Path(tmp)
             artifact = folder / "demo.bin"
             artifact.write_bytes(b"known")
-            kit = {"schema": 1, "namespace": "demo", "firmware": {},
+            kit = {"schema": 1, "namespace": "demo", "firmware": {}, "runner": self.RUNNER,
                    "fixture": {"agon": {"path": str(artifact), "bytes": 5,
                                         "sha256": sha256(b"known").hexdigest()},
                                "sd_program": "/test/demo/demo.bin", "sd_result": "/test/demo/results/out",

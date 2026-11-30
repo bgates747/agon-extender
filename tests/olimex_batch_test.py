@@ -32,7 +32,8 @@ class BatchTest(unittest.TestCase):
             enter_cwd=False, offboard_stage=None, replace_unverified_mainboard=False, reuse_stage=None)
         self.kit = {"firmware": {"mainboard": {}},
                     "fixtures": [{"id": "fuji"}, {"id": "rally"}],
-                    "preserve": {batch.bench.SD_LISTENER: "fake"}}
+                    "preserve": {batch.bench.SD_LISTENER: "fake"},
+                    "runner": {"contract": batch.bench.RUNNER_CONTRACT, "revision": "a" * 40}}
         self.args.job.write_text(json.dumps(self.kit))
         self.args.sha256 = sha256(self.args.job.read_bytes()).hexdigest()
         self.config = {key: str(self.root / key) for key in

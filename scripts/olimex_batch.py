@@ -22,7 +22,9 @@ def read_job(args):
     raw = args.job.read_bytes()
     if sha256(raw).hexdigest() != args.sha256:
         raise ValueError("Job manifest differs from the named hash")
-    return json.loads(raw)
+    kit = json.loads(raw)
+    bench.require_runner_version(kit)
+    return kit
 
 
 def phase_command(args, phase):
@@ -298,6 +300,9 @@ def main():
         args.job = args.job.resolve()
         args.config = args.config.resolve()
         return run(args, preflight=args.action == "preflight")
+    except bench.RunnerVersionError as error:
+        print(error, file=sys.stderr)
+        return bench.RUNNER_VERSION_EXIT
     except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
         print(f"Olimex batch stopped: {error}", file=sys.stderr)
         return 1

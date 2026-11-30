@@ -27,6 +27,7 @@ class HumanStart(unittest.TestCase):
                     "address": "040000", "results": [],
                     "agon": {"path": str(source), "bytes": 4, "sha256": sha256(b"game").hexdigest()}}
         self.kit = {"fixtures": [self.job], "namespace": "game", "human_start": "stage-only",
+                    "runner": {"contract": runner.RUNNER_CONTRACT, "revision": "a" * 40},
                     "firmware": {}, "preserve": dict.fromkeys(runner.PRESERVED, "0" * 64)}
 
     def test_manual_orders_and_incompatible_automation(self):
