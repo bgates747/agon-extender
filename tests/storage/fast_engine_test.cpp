@@ -11,6 +11,7 @@ unsigned fs_read_bytes();
 int service_init_mode(const char *,std::uint32_t,int);
 unsigned service_request(const std::uint8_t *,unsigned,std::uint8_t *);
 void service_stop();
+void service_enable_uart_block();
 }
 using namespace agon::extender::storage;
 using namespace agon::extender::storage::fast;
@@ -30,7 +31,7 @@ struct Peer : Link {
     if(!queue.owns(token))return false;
     assert(queue.post(p,n,out,size,ticks)==409); // another HTTP client cannot interleave
     assert(queue.postOwned(token,p,n,out,size,ticks)==202);
-    std::uint8_t request[240],response[240];
+    std::uint8_t request[SD_UART_WRITE_MAX],response[240];
     unsigned got=queue.take(request,ticks);assert(got==n);
     auto reply=service_request(request,got,response);assert(reply);
     if(exchanges==corruptAt)response[8]^=1;
@@ -54,12 +55,14 @@ void setup(const std::filesystem::path &root){
 }
 int main(int argc,char **argv){
   assert(argc==2);std::filesystem::path root=argv[1];
-  for(unsigned size:{0U,1U,211U,212U,213U,65537U,1100000U}){
-    setup(root);auto bytes=content(size);FILE *f=spool(bytes);Peer peer;
+  for(unsigned block:{212U,512U}) for(unsigned size:{0U,1U,211U,212U,213U,511U,512U,513U,65537U,1100000U}){
+    setup(root);
+    if(block==512)service_enable_uart_block();
+    auto bytes=content(size);FILE *f=spool(bytes);Peer peer;
     Plan p{"/test/file",123,size,101,true,true};Engine engine(peer,55);
     auto done=engine.run(p,f);fclose(f);
     assert(done.error==Ok&&done.bytes==size&&done.size==size);
-    assert(done.records==4+(size+211)/212); // HELLO BEGIN FINISH ACTIVATE
+    assert(done.records==4+(size+block-1)/block); // HELLO BEGIN FINISH ACTIVATE
     assert(fs_read_bytes()==20); // activation reads metadata only, no payload verification
     for(auto op:peer.operations)assert(op!=SD_READ);
     std::ifstream in(root/"test/file",std::ios::binary);
