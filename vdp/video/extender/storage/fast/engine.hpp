@@ -64,6 +64,7 @@ class Engine {
   std::array<std::uint8_t, SD_MAX_RECORD> reply_{};
   std::array<std::uint8_t, SD_UART_WRITE_MAX> request_{};
   unsigned replySize_ = 0;
+  bool streaming_ = false;
   Progress p_{};
   bool fail(unsigned e) { p_.error = e; link_.progress(p_); return false; }
   bool rpc(unsigned op, const std::uint8_t *data = nullptr, unsigned size = 0) {
@@ -85,7 +86,14 @@ class Engine {
     ++p_.records;
     p_.remoteStatus = reply_[13];
     if (reply_[13]) {
-      if (reply_[13] == SD_FILE_ERROR && n == SD_HEADER+1) p_.filesystem = reply_[SD_HEADER];
+      if (streaming_ && op==SD_FINISH && n==SD_HEADER+5) {
+        auto written=sd_u32(reply_.data()+SD_HEADER+1);
+        if(written>p_.bytes)return fail(Protocol);
+        p_.bytes=written;
+        p_.filesystem=reply_[SD_HEADER];
+      } else if (reply_[13] == SD_FILE_ERROR && n == SD_HEADER+1) {
+        p_.filesystem = reply_[SD_HEADER];
+      }
       return fail(Remote);
     }
     replySize_ = n-SD_HEADER;
@@ -105,7 +113,7 @@ public:
       fail(Protocol); return p_;
     }
     const bool blockUpload = sd_u16(reply_.data()+26) & SD_CAP_UART_BLOCK;
-    const bool streaming = blockUpload && (sd_u16(reply_.data()+26) & SD_CAP_UART_STREAM);
+    streaming_ = blockUpload && (sd_u16(reply_.data()+26) & SD_CAP_UART_STREAM);
     std::array<std::uint8_t, SD_UART_BLOCK+8> args{};
     auto path = [&](unsigned at) {
       args[at] = plan.path.size();
@@ -118,6 +126,7 @@ public:
       // creates the Agon-side transaction if either peer lacks support.
       if(plan.requireParallel && !available){fail(Protocol);return p_;}
       const bool parallel=plan.size && available;
+      if(parallel)streaming_=false;
       if(parallel && !link_.prepareUpload(spool,plan.size,plan.id)){fail(Local);return p_;}
       sd_put32(args.data(), plan.id); sd_put32(args.data()+4, plan.size);
       // bytes8..11 reserved zero; no digest on either processor.
@@ -133,8 +142,8 @@ public:
         auto n = std::min<std::uint32_t>(blockUpload ? SD_UART_BLOCK : 212, p_.size-p_.bytes);
         sd_put32(args.data(), plan.id); sd_put32(args.data()+4, p_.bytes);
         if (std::fread(args.data()+8, 1, n, spool) != n) { fail(Local); return p_; }
-        if (!rpc(streaming ? SD_STREAM_WRITE : SD_WRITE, args.data(), n+8)) return p_;
-        if (!streaming && !identity(plan.id, p_.bytes+n)) { fail(Protocol); return p_; }
+        if (!rpc(streaming_ ? SD_STREAM_WRITE : SD_WRITE, args.data(), n+8)) return p_;
+        if (!streaming_ && !identity(plan.id, p_.bytes+n)) { fail(Protocol); return p_; }
         p_.bytes += n; link_.progress(p_);
       }
       if (!parallel && (std::fgetc(spool) != EOF || std::ferror(spool))) { fail(Local); return p_; }
