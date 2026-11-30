@@ -98,7 +98,7 @@ int main(int argc,char **argv){
   }
   // The stream silently retains a failed SD write and reports it at FINISH.
   setup(root);service_enable_uart_stream();Peer streamFault;
-  f=spool(content(1100));fs_fault(3,1);
+  f=spool(content(1100));fs_fault(3,2);
   Engine streaming(streamFault,61);
   auto failed=streaming.run(Plan{"/test/stream-fault",129,1100,101,true,true},f);
   fclose(f);
