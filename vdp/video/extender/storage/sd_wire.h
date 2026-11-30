@@ -15,6 +15,8 @@
 #define SD_UART_FRAGMENT 0xfe
 #define SD_UART_FRAGMENT_DATA (SD_MAX_RECORD - 2)
 #define SD_CAP_UART_BLOCK 0x400
+#define SD_CAP_UART_STREAM 0x800
+#define SD_STREAM_WRITE 0x31
 #define SD_REQUEST 1
 #define SD_RESPONSE 2
 #define SD_PRESENCE 3
@@ -63,7 +65,7 @@ static inline int sd_valid_uart_request(const uint8_t *p,size_t n) {
         p[3]<SD_REQUEST || p[3]>SD_PRESENCE || sd_u16(p+14)!=n-SD_HEADER ||
         sd_u32(p+4)==0) return 0;
     if(n>SD_MAX_RECORD && (p[2]!=SD_FAST_VERSION || p[3]!=SD_REQUEST ||
-                          p[12]!=SD_WRITE)) return 0;
+                          (p[12]!=SD_WRITE && p[12]!=SD_STREAM_WRITE))) return 0;
     if(p[2]==SD_FAST_VERSION) return sd_u32(p+16)==0;
     c=sd_crc_update(UINT32_C(0xffffffff),p,16);
     c=sd_crc_update(c,p+SD_HEADER,n-SD_HEADER)^UINT32_C(0xffffffff);

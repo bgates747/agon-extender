@@ -705,7 +705,7 @@ void runConsole(VDUStreamProcessor *processor) {
         portENTER_CRITICAL(&sd_mutex);auto inject=admission_probe.race;admission_probe.race=0;portEXIT_CRITICAL(&sd_mutex);
         if(inject) {const uint8_t key[]={0x81,4,'x',0,0,1};s.write(key,sizeof(key));}
 #endif
-        if(n<=SD_MAX_RECORD) {
+        if(n<=SD_MAX_RECORD && record[12]!=SD_STREAM_WRITE) {
           s.write(0x8D);s.write(uint8_t(n));s.write(record,n);
         } else {
           // One logical request. Only the reassembled WRITE receives a reply.

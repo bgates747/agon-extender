@@ -67,12 +67,17 @@ class Engine {
   Progress p_{};
   bool fail(unsigned e) { p_.error = e; link_.progress(p_); return false; }
   bool rpc(unsigned op, const std::uint8_t *data = nullptr, unsigned size = 0) {
-    if (size > (op == SD_WRITE ? SD_UART_BLOCK+8 : SD_MAX_PAYLOAD) || sequence_ == UINT32_MAX) return fail(Protocol);
+    if (size > ((op == SD_WRITE || op == SD_STREAM_WRITE) ? SD_UART_BLOCK+8 : SD_MAX_PAYLOAD) || sequence_ == UINT32_MAX) return fail(Protocol);
     sd_header_mode(request_.data(), SD_REQUEST, session_, ++sequence_, op, 0, size, 1);
     if (size) std::memcpy(request_.data()+SD_HEADER, data, size);
     sd_seal(request_.data()); // major2 zeros reserved fields; no CRC work
     unsigned n = 0;
     if (!link_.exchange(request_.data(), SD_HEADER+size, reply_.data(), n)) return fail(Transport);
+    if (op == SD_STREAM_WRITE) {
+      if (n) return fail(Protocol);
+      ++p_.records;
+      return true;
+    }
     // Reject a checked-mode peer BEFORE the shared decoder can calculate CRC.
     if (n < SD_HEADER || n > SD_MAX_RECORD || reply_[2] != SD_FAST_VERSION ||
         !sd_valid(reply_.data(), n) || reply_[3] != SD_RESPONSE ||
@@ -100,6 +105,7 @@ public:
       fail(Protocol); return p_;
     }
     const bool blockUpload = sd_u16(reply_.data()+26) & SD_CAP_UART_BLOCK;
+    const bool streaming = blockUpload && (sd_u16(reply_.data()+26) & SD_CAP_UART_STREAM);
     std::array<std::uint8_t, SD_UART_BLOCK+8> args{};
     auto path = [&](unsigned at) {
       args[at] = plan.path.size();
@@ -127,8 +133,8 @@ public:
         auto n = std::min<std::uint32_t>(blockUpload ? SD_UART_BLOCK : 212, p_.size-p_.bytes);
         sd_put32(args.data(), plan.id); sd_put32(args.data()+4, p_.bytes);
         if (std::fread(args.data()+8, 1, n, spool) != n) { fail(Local); return p_; }
-        if (!rpc(SD_WRITE, args.data(), n+8)) return p_;
-        if (!identity(plan.id, p_.bytes+n)) { fail(Protocol); return p_; }
+        if (!rpc(streaming ? SD_STREAM_WRITE : SD_WRITE, args.data(), n+8)) return p_;
+        if (!streaming && !identity(plan.id, p_.bytes+n)) { fail(Protocol); return p_; }
         p_.bytes += n; link_.progress(p_);
       }
       if (!parallel && (std::fgetc(spool) != EOF || std::ferror(spool))) { fail(Local); return p_; }
