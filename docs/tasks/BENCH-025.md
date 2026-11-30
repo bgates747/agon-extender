@@ -249,3 +249,106 @@ The lifecycle candidate predates the shared P4-staged UART and offboard
 staging changes. Reconcile those paths before commissioning the pilot.
 Reports without the token-v1 witness retain their existing manual
 validation procedure.
+
+## Report retention on repeated runs — review draft, November 30
+
+**BENCH-025-007 — Default overwrite and optional numbering.** Proposed
+fixture field: `"report_retention": "overwrite" | "numbered"`. Omission
+selects overwrite. Upon adoption this replaces opt-in retention for automated
+fixtures with declared report paths, including existing manifests. Each
+invocation still has its own ID and small receipt. This amendment concerns
+generated reports only; the project's staged-input inventory and historical
+backlog have separate ownership. The earlier pilot and explicit hold on
+the historical POSE.BIN remain in force.
+
+| Operation | Runner behavior |
+| --- | --- |
+| Fresh invocation or deliberate rerun | Allocate a new run ID. Under the operation lock, check all declared output paths before changing any. Clear prior, conclusively owned outputs eligible for replacement and confirm all declared paths are absent immediately before dispatch. This also supports fixtures that append or require a new file. Record the dispatch and accept only outputs attributable to this invocation. If the fixture produces nothing, record a missing report; the prior host copy retains its original run ID. |
+| Collection-only retry, including PC import | Resume the original run ID, manifest, output list, validation evidence and any reserved number. Skip staging, pre-run deletion and RUN. Resume missing collection steps, validate the complete output set and reuse already verified copies. An already published attempt is idempotent. A failed or partial retry preserves the previous valid publication and recoverable card files. |
+| Prior report's only copy is still on the card | Identify the affected run and exact paths before dispatch. Offer collection/import against the original run first. Resume the rerun once a durable copy and verdict exist. The operator may explicitly discard a known run's only copy; record that decision and the paths before removal. Default overwrite alone does not grant that disposition. Preserve unidentified files pending an ownership decision. |
+| Multiple runs before physical pickup | Host numbering alone cannot preserve two same-name files on the card. For fixtures that write relative paths, an explicitly configured separate on-card working directory per attempt can retain each set. For a fixture with fixed absolute paths, collect or explicitly dispose of the previous set before reuse. |
+
+**Host publication.** In overwrite mode the runner collects into temporary
+host storage, validates the full declared set, then atomically publishes the
+set at the fixture's stable result location. For a multi-file set use a
+single atomic switch of the current generation so consumers cannot see
+mixed attempts. Release the superseded payload after that switch. Keep a
+small per-run receipt with fixture identity, paths, byte counts, validation
+and collection outcome. Earlier accepted D03 still governs archival of a
+rejected result and its reason. A failed run never publishes an older report
+as its own.
+
+In numbered mode the runner reserves one host directory such as `runs/0007/`
+for the invocation, under the project's lock. All its output files retain
+their fixture-defined names. Concurrent invocations reserve distinct numbers;
+an interrupted attempt may leave a gap. A retry uses the reserved directory.
+Neither policy requires a guest filename change or an input payload transfer.
+
+**BENCH-025-008 — Offline acceptance before pilot.** Exercise omitted policy,
+explicit overwrite and numbered mode. Run twice with identical filenames.
+Verify successful replacement, then simulate a second run producing nothing:
+its collection must fail even when the previous valid host file has the
+expected size. Cover partial multi-report writes, interrupted publication,
+concurrent numbering, a collection-only retry after host restart, and deferred
+PC pickup. Check that an uncollected sole copy blocks automatic replacement,
+explicit discard is receipted, and FAT case-folded input/output collisions
+and undeclared paths cannot be deleted. Confirm identical staged inputs
+schedule zero payload bytes. Stop for review before implementation.
+
+## Firmware lifetime and replacement during a test series
+
+- **BENCH-025-009 — Reuse a verified installation within a reservation.**
+  Bind the receipt to the board, installed image, selected slot and continuous
+  custody. Give each fixture invocation a fresh attempt. A guest or manifest
+  revision reuses that receipt while installation continuity holds. Stage only
+  changed inputs. A guest failure ends its attempt; the operator may diagnose
+  or rerun under the same installation. Collection-only retries keep the
+  original attempt. Restore production once at series close. Test a failed
+  control, corrected executable and comparison under one candidate install.
+- **BENCH-025-010 — Remove outgoing-image proof from standard overwrites.**
+  Audit the maintained operator guides, standard phase runner, firmware
+  backends and recovery entry points for every supported processor. For an
+  authorized install or production restore, allow a known, unknown or
+  previously unverified outgoing image. Outgoing identity, its digest, its
+  successful install receipt and a resolved earlier write journal must never
+  be prerequisites to replacing that same component. Record supersession
+  while retaining earlier evidence. Apply this as the ordinary default for
+  UART and offboard staging; require no exceptional flag or separate job.
+  Keep exclusive device access, joined prior workers, correct incoming image
+  and destination, unchanged companions, and verification of the newly
+  installed image and actual slot before handback. Keep unrelated pending
+  operations visible. A restore from the durable standard SD copy must work
+  even if the current job stopped before staging. Check existing-image
+  identity only when claiming reuse or when preservation or diagnosis is
+  explicitly requested.
+- **BENCH-025-011 — Exercise replacement and restoration offline.** Cover a
+  missing prior receipt, unknown prior identity, a joined failed same-device
+  FLASH followed by a failed stage in a new job (Rally), unchanged firmware
+  across guest revisions, and failed verification of the new write. Prove
+  no outgoing image read or checksum, no repeated payload staging for the
+  on-card restore, preservation of prior failure journals and no successful
+  handback after failed new-image verification. Document exact supported
+  operator actions in the standard guide.
+
+- **BENCH-025-012 — Retry transient USB ROM sync failures during compact
+  post-write verification.** If esptool cannot synchronize with the mainboard
+  ESP32 before reading the selector or obtaining the target-computed digest,
+  allow up to three retries after the initial attempt (four attempts total).
+  Apply the same rule to candidate installation, production restoration and
+  verification-only recovery. After each retryable failure, close the failed
+  serial session, perform one commissioned mainboard RTS reset under the
+  existing operation lock, then retry the compact selector and exact-range
+  digest check against the same pinned image. Stop retrying on the first
+  match and complete the usual restart and fresh MOS witness. A confirmed
+  wrong slot or digest is a verification failure and stops immediately.
+  Each attempt gets a separate receipt. Preserve the original FLASH receipt.
+  Retries issue no firmware writes, full-image downloads or fixture runs.
+  Budget the outer supervisor deadline for all four bounded attempts and
+  their resets. Report the last error and attempt count on exhaustion.
+  Offline tests must cover first-attempt success, success on the fourth
+  attempt, four sync failures, and an immediate digest or slot mismatch.
+  Assert the exact reset and attempt counts and zero additional FLASH calls.
+
+## Implementation freeze
+
+Smith approved items 007–012 for implementation and offline testing. Physical qualification and shared deployment await review.
