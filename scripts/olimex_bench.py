@@ -1598,6 +1598,8 @@ def child_argv(args, phase, *, defer_results=False):
         argv.extend(("--offboard-stage", *option))
     if getattr(args, "replace_unverified_mainboard", False):
         argv.append("--replace-unverified-mainboard")
+    if getattr(args, "close_series", False) and (phase.startswith("restore-") or phase == "handback"):
+        argv.append("--close-series")
     if defer_results:
         argv.append("--defer-results")
     return [*argv, f"worker-{phase}"]
@@ -1606,6 +1608,7 @@ def child_argv(args, phase, *, defer_results=False):
 def prior_argv(args, kit, phase, supervisor):
     original = argparse.Namespace(**vars(args))
     observed = supervisor["argv"]
+    original.close_series = "--close-series" in observed
     original.discard_report = None
     if "--discard-report" in observed and arm_phase(phase).startswith("run-"):
         position = observed.index("--discard-report") + 1
@@ -1713,9 +1716,13 @@ def original_report_run(args, run, kit, binding):
     return origin, job, attempt, witness
 
 
-def operation_binding(args, config):
+def operation_binding(args, config, *, offboard=None):
     binding = {"cwd": str(Path.cwd()), "job_sha256": args.sha256, "config": config,
                "reset_config_sha256": sha256(Path(config["reset_config"]).read_bytes()).hexdigest()}
+    if offboard:
+        binding["offboard_stage"] = offboard
+    if getattr(args, "replace_unverified_mainboard", False):
+        binding["replace_unverified_mainboard"] = True
     return {"sha256": sha256(json.dumps(binding, sort_keys=True).encode()).hexdigest()}
 
 
@@ -1919,6 +1926,8 @@ def main():
     parser.add_argument("--import-reports", type=Path, metavar="PC_COPY_DIR",
                         help="Validate local PC-copied reports with import-run-ID-NN")
     parser.add_argument("--discard-report", metavar="ATTEMPT", help="Discard the named attempt’s sole SD reports on rerun")
+    parser.add_argument("--close-series", action="store_true",
+                        help="Restore or hand back while skipping only fixture phases that never started")
     parser.add_argument("phase")
     args = parser.parse_args()
     if args.write_offboard_plan and (args.phase != "preflight" or args.offboard_stage):
@@ -1928,6 +1937,8 @@ def main():
         raise ValueError("Job manifest differs from the named hash")
     kit = json.loads(raw)
     phase = args.phase.removeprefix("worker-")
+    if args.close_series and not (phase.startswith("restore-") or phase == "handback"):
+        parser.error("--close-series applies only to restore and handback")
     config = bench_process.read(args.config) if args.config else None
     import_phase = re.fullmatch(rf"import-({ATTEMPT_PHASE})-(0[1-9]|[1-9][0-9])", args.phase)
     if import_phase or args.import_reports:
@@ -2033,14 +2044,8 @@ def main():
         supervisor = bench_process.read(folder / "supervisor-started.json")
         if supervisor["argv"] != child_argv(args, phase, defer_results=args.defer_results):
             raise RuntimeError("Worker is missing its supervisor binding")
-        binding = {"cwd": str(Path.cwd()), "job_sha256": args.sha256, "config": config,
-                   "reset_config_sha256": sha256(Path(config["reset_config"]).read_bytes()).hexdigest()}
-        if offboard:
-            binding["offboard_stage"] = offboard
-        if args.replace_unverified_mainboard:
-            binding["replace_unverified_mainboard"] = True
         # Retain only the digest of the local binding in evidence.
-        binding = {"sha256": sha256(json.dumps(binding, sort_keys=True).encode()).hexdigest()}
+        binding = operation_binding(args, config, offboard=offboard)
         bench_process.record(folder / "operation-binding.json", binding)
         bench = Bench(config, kit, folder)
         bench.job_sha256 = args.sha256
@@ -2078,7 +2083,15 @@ def main():
         if failed:
             bench.perform(phase, recovery=(args, failed, owner, binding))
             return 0
+        if args.close_series:
+            # Repeats can exist even when their canonical invocation was skipped.
+            # Keep their terminal evidence in the close-series verification.
+            for previous in args.out.glob("attempt-run-*"):
+                verify_bound_phase(args, previous.name, owner, binding, code=0)
         for prior in order[:order.index(planned)]:
+            if (args.close_series and prior in (*fixture_runs(kit), "preload", "enter-cwd")
+                    and not (args.out / prior).exists()):
+                continue
             if rerun and prior in fixture_runs(kit):
                 continue
             if managed and prior in fixture_runs(kit):
@@ -2098,6 +2111,9 @@ def main():
                     bench_process.verify_child(args.out / prior, child_argv(args, prior),
                                                expected_returncode=1)
                     prior = retry
+            if args.close_series:
+                verify_bound_phase(args, prior, owner, binding, code=0)
+                continue
             argv = child_argv(args, prior)
             if ota or planned == "enter-cwd" or prior == "enter-cwd" or prior.startswith("run-"):
                 previous = args.out / prior

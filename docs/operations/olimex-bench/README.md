@@ -284,6 +284,11 @@ Skip periodic status checks and keep the ordinary stop rule for unexpected
 problems. A service can run while chat is idle without changing the job's
 authorization for retries, recovery, or release.
 
+For a supervised series, choose a phase with the
+[pause-and-wake batch selector](../../procedures/bench-completion.md#pause-and-wake-after-a-selected-phase).
+The operator keeps the reservation and the firmware installed at the pause.
+Wait for Smith to choose the next phase or to finish the series.
+
 ## 5. Restore production firmware and check in
 
 1. Leave the listed production firmware on all three processors. Restore

@@ -14,6 +14,7 @@
 /docs/sd-layout.md
 /scripts/bench_process.py
 /scripts/keyboard.py
+/scripts/olimex_batch.py
 /scripts/olimex_bench.py
 /scripts/olimex_operator_ready.py
 /scripts/olimex_sd_stage.py
