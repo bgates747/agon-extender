@@ -19,6 +19,7 @@ from sdcard import Client as DirectClient
 
 QUOTA = 32 * 1024 * 1024
 PARALLEL_READ_BLOCK = 512
+UART_BLOCK_CAPABILITY = 0x400
 
 
 class TransferError(RuntimeError):
@@ -89,8 +90,12 @@ class Client:
         try:
             client.connect(require_fast=True)
             hello = client.rpc(1)
-            if len(hello) != 8 or int.from_bytes(hello[6:8], 'little') & 0x180:
+            if len(hello) != 8:
+                raise TransferError('Invalid listener HELLO; no job submitted')
+            features = int.from_bytes(hello[6:8], 'little')
+            if features & 0x180:
                 raise TransferError('Expected a UART-only listener; no job submitted')
+            return 512 if features & UART_BLOCK_CAPABILITY else 212
         finally:
             client.lock.close()
 
@@ -124,13 +129,13 @@ class Client:
             raise TransferError(f'P4 does not support required parallel {operation}; no job submitted')
         if before['phase'] != 0:
             raise TransferError('P4 has a retained job; inspect it before submitting another')
-        if require_uart:
-            self.check_uart_listener()
+        uart_put_chunk = self.check_uart_listener() if require_uart else None
         self.state['job'] = {'id': secrets.randbelow(0xffffffff)+1, 'boot': before['boot'],
                              'operation': operation, 'remote': remote, 'activate': activate,
                              'size': len(payload), 'destination': str(Path(destination).absolute()) if destination else None,
                              'started': time.time(), 'result': None, 'delivered': False,
-                             'require_parallel': require_parallel, 'require_uart': require_uart}
+                             'require_parallel': require_parallel, 'require_uart': require_uart,
+                             'uart_put_chunk': uart_put_chunk}
         self.save()  # durable BEFORE any possibly mutating HTTP submission
         headers = self.headers() | {'X-Extender-Operation': operation, 'X-Extender-Path': remote,
                                    'Content-Type': 'application/octet-stream'}
@@ -180,7 +185,9 @@ class Client:
                     current['payload_carrier'] = 'parlio' if size else 'empty-control'
                 if job.get('require_uart'):
                     size = current['size']
-                    chunk, controls = (212, 4) if job['operation'] == 'put' else (216, 2)
+                    chunk, controls = (job.get('uart_put_chunk', 212), 4) if job['operation'] == 'put' else (216, 2)
+                    if chunk not in (212, 216, 512):
+                        raise TransferError('Invalid retained UART record size; job retained')
                     records = controls + (size + chunk - 1) // chunk
                     if (current.get('records') != records or current.get('parallel_outcome', 0)
                             or current.get('parallel_read_blocks', 0)
