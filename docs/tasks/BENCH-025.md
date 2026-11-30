@@ -412,7 +412,10 @@ schedule zero payload bytes. Stop for review before implementation.
   matching-firmware packet passed offline preflight. The runner recognized
   all three retained receipts published from the shared checkout into an
   isolated catalog. The exact revision passed all 203 offline suite tests.
-  The proposed qualification matrix awaits review.
+  Smith froze the protocol. All 14 offline cases and 212 regression tests
+  passed on candidate `295d586e` after the fix for wrong-board reuse and
+  a focused rerun. The protocol records the board binding needed for the
+  legacy inventory before the physical cases.
 
 ## Implementation freeze
 

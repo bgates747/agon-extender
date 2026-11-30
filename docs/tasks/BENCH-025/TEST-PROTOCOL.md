@@ -1,6 +1,7 @@
 # BENCH-025-016 · Qualification protocol for firmware and report reuse
 
-Review draft for the commissioned runner at `227ce22e`. The operator
+Smith froze this protocol for offline execution on November 30, 2026.
+The commissioned starting revision is `227ce22e`. The operator
 needs an approved packet and a scheduler grant for the physical cases.
 Use an isolated catalog, copied evidence, and fake transport endpoints
 for all fault injection.
@@ -80,3 +81,26 @@ archives and exact removals. Any unexpected write, skipped check, ownership
 change or missing receipt stops the affected case under the bench procedure.
 Report pass, fail and deferred cases separately. A case without a complete
 receipt set remains unverified.
+
+## Offline execution record
+
+Candidate `295d586e` passed all 14 frozen cases, with 71 case checks, and
+the full 212-test regression suite. The case launcher is
+`tests/run_olimex_offline_matrix.py`. Run it with the host Python from the
+full candidate checkout. Pass case IDs such as `O07 O10` for a focused
+rerun. Logs are under `agents/bench-025/cleanup-offline/`.
+
+O07 reproduced cross-reservation reuse with the wrong board configuration
+on `227ce22e`. The candidate checks the installed inventory's
+`board_identity` against the configured mainboard MAC and P4 serial and
+rejects a mismatch before device staging. Matching retained production
+receipts qualified for all three components on a bound copy of the
+inventory. O10's first matrix run also caught a synthetic packet whose
+offboard evidence carried the wrong job hash. The corrected test
+constructs both receipts from the actual packet digest. O07 and O10
+passed their focused rerun and the final full matrix.
+
+The legacy installed inventory needs a host-only board binding from the
+commissioned config and verified handback before this candidate can reuse
+that inventory across reservations. The existing shared checkout and
+inventory were left in place. Physical cases remain pending.
