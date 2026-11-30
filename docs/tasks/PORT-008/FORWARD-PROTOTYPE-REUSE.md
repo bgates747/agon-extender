@@ -54,7 +54,7 @@ without a separately bounded design and measurement.
 | VALID_N | PD7 / header16 → P4 GPIO13 on DevKit | Qualifies payload clock edges | Candidate for software-armed, exact-length receive |
 
 These are original DevKit endpoints. The current
-[P4-PC wiring specification](../../../hardware/designs/light2-p4pc-harness-draft/README.md)
+[P4-PC wiring specification](../../../hardware/designs/light2-p4pc-parlio/README.md)
 and [board profile](../../../vdp/build/boards/p4-pc.json) assign READY toGPIO15,
 CLOCK toGPIO14 and VALID toGPIO16, on EXT1 contacts9,8,10 respectively. The
 Author confirms wiring that migration specification. The r03 disconnected-line

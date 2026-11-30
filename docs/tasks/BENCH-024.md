@@ -9,6 +9,9 @@ separately commissioned recovery. Production VDPlet predates the verified OTA
 receiver and requires no changes for routine USB flashing.
 [Olimex bench procedure](../operations/olimex-bench/README.md)
 
+The [ordinary FLASH runner proposal](BENCH-024/ORDINARY-FLASH.md) covers
+the separate VDPL-059 follow-up under the temporary mainboard flashing rule.
+
 ## Ownership and starting point
 
 | Owner | Deliverable |

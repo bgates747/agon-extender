@@ -70,9 +70,9 @@ diagram is untouched. Existing NET-008/FREEZE-R01.json and its historical
 priority/topology record remain unchanged. Smith's current ESP8266 priority
 supersedes the older secondary-priority wording for this selected work.
 
-1. Base: [complete P4-PC harness](../../../hardware/designs/light2-p4pc-harness-draft/wiring-diagram.svg),
+1. Base: [complete P4-PC harness](../../../hardware/designs/light2-p4pc-parlio/wiring-diagram.svg),
    SHA256 `b32749d5e62c1ba32dca68840b7907d5683c02676096ae9c35325732e0c73746`.
-   Its [construction/orientation record](../../../hardware/designs/light2-p4pc-harness-draft/README.md)
+   Its [construction/orientation record](../../../hardware/designs/light2-p4pc-parlio/README.md)
    records the Author's2026-10-08 migration wiring report.
 2. Pin authority: [P4-PC board profile](../../../vdp/build/boards/p4-pc.json),
    SHA256 `726faa5ae9b6cdcdb2c8a7c6ae8b6276bdb68460cfab5361d43e2c4c159686d7`.

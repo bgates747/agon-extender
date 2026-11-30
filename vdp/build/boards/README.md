@@ -56,7 +56,7 @@ changes; historical production archives retain their original bytes.
 
 ## P4-PC direct mapping
 
-The [wiring diagram and mapping table](../../../hardware/designs/light2-p4pc-harness-draft/README.md)
+The [wiring diagram and mapping table](../../../hardware/designs/light2-p4pc-parlio/README.md)
 retain the original allocation in `p4-pc.json`: D0–D7 GPIOs
 17,18,19,20,32,33,36,46; READY_N/CLOCK/VALID_N 15/14/16;
 UART TX/RX/RTS/CTS 18/17/20/19. The Author arranged the bench to suit the

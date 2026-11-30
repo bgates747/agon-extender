@@ -113,7 +113,7 @@ tests and Author acceptance remain separate gates.
 The Author requested a new drawing based on the preserved legacy SVG, showing
 both complete headers, omitting sniffer circles and series resistors, and
 connecting every pull resistor to the appropriate rail. The
-[wiring review draft](../../hardware/designs/light2-p4pc-harness-draft/README.md)
+[wiring review draft](../../hardware/designs/light2-p4pc-parlio/README.md)
 derives signal endpoints directly from the PC board JSON again. The Author
 withdrew the ascending-PC alternative after arranging the bench to suit the
 original drawing. It shows eight 15 kΩ data
@@ -125,7 +125,7 @@ ground. The drawing is unversioned pending review and makes no as-built claim.
 
 The Author retained the original wiring after arranging the bench to suit it.
 The reversed-PC proposal and its deferred firmware work are superseded. The
-[restored mapping table](../../hardware/designs/light2-p4pc-harness-draft/README.md#original-mapping--restored)
+[restored mapping table](../../hardware/designs/light2-p4pc-parlio/README.md#original-mapping--restored)
 uses D0–D7 GPIOs 17,18,19,20,32,33,36,46 and
 READY_N/CLOCK/VALID_N 15/14/16, matching the unchanged board profile and earlier
 build evidence. No remapping or rebuild was performed or is needed for this

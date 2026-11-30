@@ -13,9 +13,13 @@ procedure if a required transfer cannot proceed.
 
 Until Smith lifts this restriction, use only the FLASH utility for mainboard
 VDP and VDPlet firmware changes on Olimex, including restoration. Preflight
-requires `firmware.mainboard.method` to be `agon-flash`. The USB programmer
-may read back a newly written image for verification. If FLASH cannot
-perform the required change, follow the bench stop procedure.
+requires `firmware.mainboard.method` to be `agon-flash`. Reuse an existing
+verified receipt for unchanged firmware. When a new installed-image proof is
+needed, prefer a qualified non-USB method. If the image or bench setup cannot
+provide equivalent proof by that route, use the compact checksum procedure
+below. Full binary readback over either USB programmer is prohibited. If the
+required checksum is unavailable, stop and report the blocker.
+If FLASH cannot perform the required change, follow the bench stop procedure.
 
 For a new or adapted fixture, start with [Prepare an Olimex test job](AUTHORING.md).
 
@@ -126,9 +130,13 @@ Existing tool reviews apply to individual tool actions.
 
 Wait for the scheduler's slot-open message before accessing the hardware.
 Check that the CLI and the resources needed for this job are ready. Rely on
-the previous check-in for the production firmware baseline. Routine checkout
-requires zero firmware reads, backups, or flashes. The operator continues as
-sole operator through check-in. For the commissioned Pi5 setup, use the
+the previous check-in when it establishes the production firmware baseline.
+When the installed firmware is ambiguous, Smith gives the current operator
+standing authorization to verify the affected components and, if needed,
+install and verify the firmware required by the authorized job. No additional
+confirmation from Smith is required. When the required firmware is already
+established, proceed directly to staging. The operator continues as sole
+operator through check-in. For the commissioned Pi5 setup, use the
 phase commands below.
 
 ## 3. Prepare firmware and load fixtures
@@ -347,19 +355,39 @@ phases. A human verdict requires no script or synthetic result file.
 ### Firmware methods used by the phase runner
 
 Use the standard mainboard phases with `firmware.mainboard.method` set to
-`agon-flash`. The Pi stages the pinned candidate over UART and reuses the
-recorded on-card copy for a standard or rollback restore. FLASH v1.9 reports
-the CRC before it writes and selects the alternate slot. The runner verifies
-that selection and the exact application through one bounded read-only USB
-programmer session after each
-write, then restarts Agon and proves MOS responds. The authorized packet must
-cover both read-only sessions and the declared production return slot. See
-[mainboard FLASH jobs](AUTHORING.md#mainboard-flash-jobs) for the manifest.
+`agon-flash`. FLASH v1.9 reports the on-card CRC before it sends the image
+over the onboard UART and selects the alternate slot. That CRC verifies the
+SD input. A write acknowledgement and working MOS do not independently
+verify the installed image.
+
+1. When verified inventory already establishes the unchanged required image
+   and slot, reuse that evidence. Skip a new programmer connection, checksum
+   and firmware write.
+2. After a write or when the installed image is genuinely uncertain, use
+   a qualified non-USB route if it proves the required image and slot. For
+   example, a qualified runtime verifier can return a fresh target-computed
+   checksum of the exact installed range, the configured slot and the
+   running slot over the Agon and Extender link. The packet must pin the
+   evidence method for both install and restore. A banner, FLASH input CRC
+   or a reference hash by itself is insufficient.
+3. Stock VDP and the current maintained runner have no qualified non-USB
+   replacement for that exact-image proof. When the proof is required,
+   use one bounded read-only USB session. The Pi checks the board identity,
+   reads the 4 KiB table sector and 8 KiB selector, and requests the ESP32's
+   16-byte MD5 for the exact selected application range. Compare it to the
+   pinned local image, restart Agon, and prove MOS responds.
+4. If the selected verification route cannot provide the checksum, or
+   USB ROM sync fails, stop and report which proof was unavailable. Keep
+   any pending write and existing custody. Do not switch to a full binary
+   download or repeat FLASH to obtain verification. Historical full-read
+   helpers and launchers are outside the current procedure.
+
+See [mainboard FLASH jobs](AUTHORING.md#mainboard-flash-jobs) for the manifest.
 
 | Phase | What the Pi operator does |
 | --- | --- |
-| Extender VDP | Hold the Agon reset through its commissioned USB RTS circuit. Use stock esptool 5.1.0 on the P4 USB at 460,800 baud. Read the partition table and OTA selector, write app0 at `0x20000` with all three flash settings set to `keep`, and independently compare the written extent. Restart the P4 once and wait for its boot-pad release. Release Agon reset, then prove a working CLI. |
-| EMOS | At the Legacy CLI, run the prepared `FLASH mos … -f` for the staged ROM. Wait for the updater to restart and admit input. Use `SAVE` to read the full 128 KiB ROM, retrieve it from the SD listener, compare it with the requested image and exit the listener. |
+| Extender VDP | Hold Agon reset through its commissioned USB RTS circuit. Use stock esptool 5.1.0 on the P4 USB at 460,800 baud. Read the partition table and OTA selector, write app0 at `0x20000` with all three flash settings set to `keep`, and retain esptool's target-digest success for the exact padded extent. Restart the P4 once and wait for its boot-pad release. Release Agon reset, then prove a working CLI. |
+| EMOS | At the Legacy CLI, start FLASH v1.9 with the staged full 128 KiB ROM. Confirm only after its on-card CRC matches the pinned image. Capture FLASH's completed 128-page write and local CRC of the programmed ROM, then wait for fresh keyboard admission and prove MOS. |
 
 If `FLASH mos` leaves MOS unable to boot, stop and keep the slot. The
 [bare-metal EMOS recovery procedure](../../mos-recovery.md) uses an external
@@ -392,8 +420,8 @@ bench state is uncertain, apply the stop rule below.
 
 Use this rule for a failed transfer or test. Preserve the first failure and
 existing evidence. A completed transfer followed by a test failure is a reason
-to consider corruption during diagnosis. Any diagnostic readback happens as
-part of that diagnosis under the applicable recovery instructions.
+to consider corruption during diagnosis. Use a target-computed checksum
+where available. Stop and report when the target cannot supply it.
 
 1. Stop work and keep the reservation active.
 2. Describe the problem and the last known bench state in the operator's own

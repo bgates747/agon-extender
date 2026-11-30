@@ -402,6 +402,6 @@
   <text x="1880" y="1320" font-size="17" fill="#20242b" font-weight="normal">Orange lead stays on GPIO48; it is now TX in software.</text>
   <text x="1880" y="1350" font-size="17" fill="#20242b" font-weight="normal">TX48/RX47 passes the actual five-command AT test.</text>
   <text x="1880" y="1380" font-size="17" fill="#20242b" font-weight="normal">No dot at a crossing means the wires are not joined.</text>
-  <text x="1870" y="1488" font-size="15" fill="#56606e" font-weight="normal">Base: light2-p4pc-harness-draft · Rev C manufacturer reference</text>
+  <text x="1870" y="1488" font-size="15" fill="#56606e" font-weight="normal">Base: light2-p4pc-parlio · Rev C manufacturer reference</text>
   <text x="1870" y="1514" font-size="15" fill="#56606e" font-weight="normal">Task: NET-008 · 2026-11-09 · Author-reported wiring</text>
 </svg>

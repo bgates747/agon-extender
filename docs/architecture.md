@@ -521,7 +521,7 @@ that storage capability without defining its physical backend.
 ## Hardware design and active evidence
 
 The current P4-PC uses the
-[direct PC harness mapping](../hardware/designs/light2-p4pc-harness-draft/README.md)
+[direct PC harness mapping](../hardware/designs/light2-p4pc-parlio/README.md)
 under BOARD-001. The Author confirms that the migration followed that drawing:
 eight Port C data/UART lanes plus PD4 READY_N, PD5 CLOCK and PD7 VALID_N are
 connected as specified. GPIO47/48 remain spare, proposed for deferred ZDI recovery.

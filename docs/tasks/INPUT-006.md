@@ -44,7 +44,7 @@ question here, not authorization to change or remove installed firmware.
    for parallel handshakes, but the proposed receive-only UART does not need
    Port D. This is the existing Light2/P4-PC harness, not a claim that Console8
    gameport filters/cabling have been qualified. See the
-   [reported harness mapping](../../hardware/designs/light2-p4pc-harness-draft/README.md)
+   [reported harness mapping](../../hardware/designs/light2-p4pc-parlio/README.md)
    and [current hardware architecture](../architecture.md#hardware-design-and-active-evidence).
    No wiring change or prototype execution has been selected.
 2. **Much of the code exists.** P4 already decodes F310 USB/XInput reports and

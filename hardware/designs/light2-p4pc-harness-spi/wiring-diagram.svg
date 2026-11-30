@@ -1,0 +1,333 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1780" viewBox="0 0 1800 1780" font-family="DejaVu Sans, sans-serif">
+<title>Agon Light 2 and Olimex P4-PC Rev C — breadboard wiring</title>
+<desc>Candidate SPI and UART wiring. Both banks route without crossings. Each breadboard-to-P4 lead continues the colour of its Agon jumper.</desc>
+<rect width="1800" height="1780" fill="white"/>
+<text x="40" y="40" font-size="28" fill="#20242b" text-anchor="start" font-weight="bold">Agon Light 2 and Olimex ESP32-P4-PC Rev C</text>
+<text x="40" y="69" font-size="16" fill="#56606e" text-anchor="start" font-weight="normal">SPI harness planning</text>
+<text x="40" y="99" font-size="17" fill="#20242b" text-anchor="start" font-weight="normal">Pin numbers are viewed from the board side. Wiring-side socket views are mirrored.</text>
+<g transform="translate(0 -494)">
+<path d="M 40 611 H 1760" fill="none" stroke="#c2c8d0" stroke-width="1" stroke-linejoin="round" />
+<text x="40" y="645" font-size="21" fill="#20242b" text-anchor="start" font-weight="bold">Breadboard wiring</text>
+<text x="40" y="671" font-size="16" fill="#56606e" text-anchor="start" font-weight="normal">Each lead from the breadboard to P4-PC continues the colour of its Agon jumper.</text>
+<path d="M 1060 768 H 940 V 690 H 40 V 1058" fill="none" stroke="#d32f2f" stroke-width="3" stroke-linejoin="round" id="agon-power-feed" data-agon-pin="34"/>
+<path d="M 940 768 V 1000" fill="none" stroke="#d32f2f" stroke-width="3" stroke-linejoin="round" />
+<text x="545" y="686" font-size="14" fill="#b71c1c" text-anchor="middle" font-weight="bold">Agon +3.3 V — from pin 34</text>
+<text x="40" y="815" font-size="12" fill="#b71c1c" text-anchor="start" font-weight="normal">+3.3 V</text>
+<text x="940" y="815" font-size="12" fill="#b71c1c" text-anchor="start" font-weight="normal">+3.3 V</text>
+<text x="160" y="712" font-size="20" fill="#20242b" text-anchor="start" font-weight="bold">Odd-numbered contacts</text>
+<text x="160" y="739" font-size="16" fill="#20242b" text-anchor="start" font-weight="bold">Agon GPIO1</text>
+<text x="580" y="739" font-size="16" fill="#20242b" text-anchor="start" font-weight="bold">P4-PC EXT1 · LAN/HDMI end</text>
+<rect x="160" y="756" width="235" height="24" fill="#111111" stroke="#555555" id="agon-bank-pin33"/>
+<text x="168" y="773" font-size="14" fill="#ffffff" text-anchor="start" font-weight="bold">33  GND</text>
+<rect x="160" y="785" width="235" height="24" fill="#7b1fa2" stroke="#555555" id="agon-bank-pin31"/>
+<text x="168" y="802" font-size="14" fill="#ffffff" text-anchor="start" font-weight="bold">31  PB3 / SCK</text>
+<rect x="160" y="814" width="235" height="24" fill="#808080" stroke="#c2c8d0" id="agon-bank-pin29"/>
+<text x="168" y="831" font-size="14" fill="#ffffff" text-anchor="start" font-weight="normal">29  SDA</text>
+<rect x="160" y="843" width="235" height="24" fill="#ffffff" stroke="#555555" id="agon-bank-pin27"/>
+<text x="168" y="860" font-size="14" fill="#111111" text-anchor="start" font-weight="bold">27  PB6 / MISO</text>
+<rect x="160" y="872" width="235" height="24" fill="#111111" stroke="#c2c8d0" id="agon-bank-pin25"/>
+<text x="168" y="889" font-size="14" fill="#ffffff" text-anchor="start" font-weight="normal">25  PB2 / SS (GPIO_CS)</text>
+<rect x="160" y="901" width="235" height="24" fill="#6d4c41" stroke="#c2c8d0" id="agon-bank-pin23"/>
+<text x="168" y="918" font-size="14" fill="#ffffff" text-anchor="start" font-weight="normal">23  PC6</text>
+<rect x="160" y="930" width="235" height="24" fill="#d32f2f" stroke="#c2c8d0" id="agon-bank-pin21"/>
+<text x="168" y="947" font-size="14" fill="#ffffff" text-anchor="start" font-weight="normal">21  PC4</text>
+<rect x="160" y="959" width="235" height="24" fill="#f57c00" stroke="#555555" id="agon-bank-pin19"/>
+<text x="168" y="976" font-size="14" fill="#111111" text-anchor="start" font-weight="bold">19  PC2 / UART RTS</text>
+<rect x="160" y="988" width="235" height="24" fill="#fbc02d" stroke="#555555" id="agon-bank-pin17"/>
+<text x="168" y="1005" font-size="14" fill="#111111" text-anchor="start" font-weight="bold">17  PC0 / UART TX</text>
+<rect x="160" y="1017" width="235" height="24" fill="#388e3c" stroke="#c2c8d0" id="agon-bank-pin15"/>
+<text x="168" y="1034" font-size="14" fill="#ffffff" text-anchor="start" font-weight="normal">15  PD6</text>
+<rect x="160" y="1046" width="235" height="24" fill="#1976d2" stroke="#555555" id="agon-bank-pin13"/>
+<text x="168" y="1063" font-size="14" fill="#ffffff" text-anchor="start" font-weight="bold">13  PD4 / READY_N</text>
+<rect x="160" y="1075" width="235" height="24" fill="#7b1fa2" stroke="#c2c8d0" id="agon-bank-pin11"/>
+<text x="168" y="1092" font-size="14" fill="#ffffff" text-anchor="start" font-weight="normal">11  ESP37</text>
+<rect x="160" y="1104" width="235" height="24" fill="#808080" stroke="#c2c8d0" id="agon-bank-pin9"/>
+<text x="168" y="1121" font-size="14" fill="#ffffff" text-anchor="start" font-weight="normal"> 9  ESP26</text>
+<rect x="160" y="1133" width="235" height="24" fill="#ffffff" stroke="#c2c8d0" id="agon-bank-pin7"/>
+<text x="168" y="1150" font-size="14" fill="#111111" text-anchor="start" font-weight="normal"> 7  ESP35</text>
+<rect x="160" y="1162" width="235" height="24" fill="#111111" stroke="#c2c8d0" id="agon-bank-pin5"/>
+<text x="168" y="1179" font-size="14" fill="#ffffff" text-anchor="start" font-weight="normal"> 5  GND</text>
+<rect x="160" y="1191" width="235" height="24" fill="#808080" stroke="#c2c8d0" id="agon-bank-pin3"/>
+<text x="168" y="1208" font-size="14" fill="#ffffff" text-anchor="start" font-weight="normal"> 3  GND</text>
+<rect x="160" y="1220" width="235" height="24" fill="#d32f2f" stroke="#c2c8d0" id="agon-bank-pin1"/>
+<text x="168" y="1237" font-size="14" fill="#ffffff" text-anchor="start" font-weight="normal"> 1  VBAT</text>
+<rect x="580" y="756" width="255" height="24" fill="#f5f6f8" stroke="#c2c8d0" id="pc-bank-pin1"/>
+<text x="588" y="773" font-size="13" fill="#20242b" text-anchor="start" font-weight="normal"> 1  +3.3 V</text>
+<rect x="580" y="785" width="255" height="24" fill="#111111" stroke="#555555" id="pc-bank-pin3"/>
+<text x="588" y="802" font-size="13" fill="#ffffff" text-anchor="start" font-weight="bold"> 3  GND</text>
+<rect x="580" y="814" width="255" height="24" fill="#f5f6f8" stroke="#c2c8d0" id="pc-bank-pin5"/>
+<text x="588" y="831" font-size="13" fill="#20242b" text-anchor="start" font-weight="normal"> 5  ESP_EN</text>
+<rect x="580" y="843" width="255" height="24" fill="#f5f6f8" stroke="#c2c8d0" id="pc-bank-pin7"/>
+<text x="588" y="860" font-size="13" fill="#20242b" text-anchor="start" font-weight="normal"> 7  GPIO2 / User LED</text>
+<rect x="580" y="872" width="255" height="24" fill="#7b1fa2" stroke="#555555" id="pc-bank-pin9"/>
+<text x="588" y="889" font-size="13" fill="#ffffff" text-anchor="start" font-weight="bold"> 9  GPIO15 / SCK</text>
+<rect x="580" y="901" width="255" height="24" fill="#ffffff" stroke="#555555" id="pc-bank-pin11"/>
+<text x="588" y="918" font-size="13" fill="#111111" text-anchor="start" font-weight="bold">11  GPIO17 / MISO</text>
+<rect x="580" y="930" width="255" height="24" fill="#f57c00" stroke="#555555" id="pc-bank-pin13"/>
+<text x="588" y="947" font-size="13" fill="#111111" text-anchor="start" font-weight="bold">13  GPIO19 / UART CTS</text>
+<rect x="580" y="959" width="255" height="24" fill="#fbc02d" stroke="#555555" id="pc-bank-pin15"/>
+<text x="588" y="976" font-size="13" fill="#111111" text-anchor="start" font-weight="bold">15  GPIO32 / UART RX</text>
+<rect x="580" y="988" width="255" height="24" fill="#f5f6f8" stroke="#c2c8d0" id="pc-bank-pin17"/>
+<text x="588" y="1005" font-size="13" fill="#20242b" text-anchor="start" font-weight="normal">17  GPIO36</text>
+<rect x="580" y="1017" width="255" height="24" fill="#1976d2" stroke="#555555" id="pc-bank-pin19"/>
+<text x="588" y="1034" font-size="13" fill="#ffffff" text-anchor="start" font-weight="bold">19  GPIO47 / READY_N</text>
+<text x="580" y="1058" font-size="12" fill="#56606e" text-anchor="start" font-weight="normal">USB-A end</text>
+<path d="M 160 1000 H 140" fill="none" stroke="#fbc02d" stroke-width="2" stroke-linejoin="round" />
+<rect x="80" y="992" width="60" height="16" fill="#fffaf0" stroke="#8d6e63" id="pull-agon-17" data-agon-pin="17" data-resistance-ohm="15000" data-rail="AGON_3V3"/>
+<text x="110" y="1004" font-size="11" fill="#20242b" text-anchor="middle" font-weight="bold">15 kΩ</text>
+<path d="M 80 1000 H 40" fill="none" stroke="#d32f2f" stroke-width="2" stroke-linejoin="round" />
+<rect x="38" y="998" width="4" height="4" fill="#d32f2f" stroke="#d32f2f" />
+<path d="M 160 971 H 140" fill="none" stroke="#f57c00" stroke-width="2" stroke-linejoin="round" />
+<rect x="80" y="963" width="60" height="16" fill="#fffaf0" stroke="#8d6e63" id="pull-agon-19" data-agon-pin="19" data-resistance-ohm="15000" data-rail="AGON_3V3"/>
+<text x="110" y="975" font-size="11" fill="#20242b" text-anchor="middle" font-weight="bold">15 kΩ</text>
+<path d="M 80 971 H 40" fill="none" stroke="#d32f2f" stroke-width="2" stroke-linejoin="round" />
+<rect x="38" y="969" width="4" height="4" fill="#d32f2f" stroke="#d32f2f" />
+<path d="M 160 1058 H 140" fill="none" stroke="#1976d2" stroke-width="2" stroke-linejoin="round" />
+<rect x="80" y="1050" width="60" height="16" fill="#fffaf0" stroke="#8d6e63" id="pull-agon-13" data-agon-pin="13" data-resistance-ohm="10000" data-rail="AGON_3V3"/>
+<text x="110" y="1062" font-size="11" fill="#20242b" text-anchor="middle" font-weight="bold">10 kΩ</text>
+<path d="M 80 1058 H 40" fill="none" stroke="#d32f2f" stroke-width="2" stroke-linejoin="round" />
+<rect x="38" y="1056" width="4" height="4" fill="#d32f2f" stroke="#d32f2f" />
+<text x="1060" y="712" font-size="20" fill="#20242b" text-anchor="start" font-weight="bold">Even-numbered contacts</text>
+<text x="1060" y="739" font-size="16" fill="#20242b" text-anchor="start" font-weight="bold">Agon GPIO1</text>
+<text x="1480" y="739" font-size="16" fill="#20242b" text-anchor="start" font-weight="bold">P4-PC EXT1 · LAN/HDMI end</text>
+<rect x="1060" y="756" width="235" height="24" fill="#d32f2f" stroke="#555555" id="agon-bank-pin34"/>
+<text x="1068" y="773" font-size="14" fill="#ffffff" text-anchor="start" font-weight="bold">34  +3.3 V</text>
+<rect x="1060" y="785" width="235" height="24" fill="#6d4c41" stroke="#555555" id="agon-bank-pin32"/>
+<text x="1068" y="802" font-size="14" fill="#ffffff" text-anchor="start" font-weight="bold">32  PB7 / MOSI</text>
+<rect x="1060" y="814" width="235" height="24" fill="#d32f2f" stroke="#c2c8d0" id="agon-bank-pin30"/>
+<text x="1068" y="831" font-size="14" fill="#ffffff" text-anchor="start" font-weight="normal">30  SCL</text>
+<rect x="1060" y="843" width="235" height="24" fill="#f57c00" stroke="#c2c8d0" id="agon-bank-pin28"/>
+<text x="1068" y="860" font-size="14" fill="#111111" text-anchor="start" font-weight="normal">28  CLKOUT</text>
+<rect x="1060" y="872" width="235" height="24" fill="#fbc02d" stroke="#555555" id="agon-bank-pin26"/>
+<text x="1068" y="889" font-size="14" fill="#111111" text-anchor="start" font-weight="bold">26  PB5 / P4_CS_N</text>
+<rect x="1060" y="901" width="235" height="24" fill="#388e3c" stroke="#c2c8d0" id="agon-bank-pin24"/>
+<text x="1068" y="918" font-size="14" fill="#ffffff" text-anchor="start" font-weight="normal">24  PC7</text>
+<rect x="1060" y="930" width="235" height="24" fill="#1976d2" stroke="#c2c8d0" id="agon-bank-pin22"/>
+<text x="1068" y="947" font-size="14" fill="#ffffff" text-anchor="start" font-weight="normal">22  PC5</text>
+<rect x="1060" y="959" width="235" height="24" fill="#7b1fa2" stroke="#555555" id="agon-bank-pin20"/>
+<text x="1068" y="976" font-size="14" fill="#ffffff" text-anchor="start" font-weight="bold">20  PC3 / UART CTS</text>
+<rect x="1060" y="988" width="235" height="24" fill="#808080" stroke="#555555" id="agon-bank-pin18"/>
+<text x="1068" y="1005" font-size="14" fill="#ffffff" text-anchor="start" font-weight="bold">18  PC1 / UART RX</text>
+<rect x="1060" y="1017" width="235" height="24" fill="#ffffff" stroke="#c2c8d0" id="agon-bank-pin16"/>
+<text x="1068" y="1034" font-size="14" fill="#111111" text-anchor="start" font-weight="normal">16  PD7</text>
+<rect x="1060" y="1046" width="235" height="24" fill="#111111" stroke="#c2c8d0" id="agon-bank-pin14"/>
+<text x="1068" y="1063" font-size="14" fill="#ffffff" text-anchor="start" font-weight="normal">14  PD5</text>
+<rect x="1060" y="1075" width="235" height="24" fill="#6d4c41" stroke="#c2c8d0" id="agon-bank-pin12"/>
+<text x="1068" y="1092" font-size="14" fill="#ffffff" text-anchor="start" font-weight="normal">12  ESP38</text>
+<rect x="1060" y="1104" width="235" height="24" fill="#d32f2f" stroke="#c2c8d0" id="agon-bank-pin10"/>
+<text x="1068" y="1121" font-size="14" fill="#ffffff" text-anchor="start" font-weight="normal">10  ESP36</text>
+<rect x="1060" y="1133" width="235" height="24" fill="#f57c00" stroke="#c2c8d0" id="agon-bank-pin8"/>
+<text x="1068" y="1150" font-size="14" fill="#111111" text-anchor="start" font-weight="normal"> 8  ESP27</text>
+<rect x="1060" y="1162" width="235" height="24" fill="#fbc02d" stroke="#c2c8d0" id="agon-bank-pin6"/>
+<text x="1068" y="1179" font-size="14" fill="#111111" text-anchor="start" font-weight="normal"> 6  ESP39</text>
+<rect x="1060" y="1191" width="235" height="24" fill="#388e3c" stroke="#c2c8d0" id="agon-bank-pin4"/>
+<text x="1068" y="1208" font-size="14" fill="#ffffff" text-anchor="start" font-weight="normal"> 4  +5 V</text>
+<rect x="1060" y="1220" width="235" height="24" fill="#1976d2" stroke="#c2c8d0" id="agon-bank-pin2"/>
+<text x="1068" y="1237" font-size="14" fill="#ffffff" text-anchor="start" font-weight="normal"> 2  +5 V USB</text>
+<rect x="1480" y="756" width="255" height="24" fill="#f5f6f8" stroke="#c2c8d0" id="pc-bank-pin2"/>
+<text x="1488" y="773" font-size="13" fill="#20242b" text-anchor="start" font-weight="normal"> 2  +5 V</text>
+<rect x="1480" y="785" width="255" height="24" fill="#f5f6f8" stroke="#c2c8d0" id="pc-bank-pin4"/>
+<text x="1488" y="802" font-size="13" fill="#20242b" text-anchor="start" font-weight="normal"> 4  GPIO26 / USB1 N</text>
+<rect x="1480" y="814" width="255" height="24" fill="#f5f6f8" stroke="#c2c8d0" id="pc-bank-pin6"/>
+<text x="1488" y="831" font-size="13" fill="#20242b" text-anchor="start" font-weight="normal"> 6  GPIO27 / USB1 P</text>
+<rect x="1480" y="843" width="255" height="24" fill="#6d4c41" stroke="#555555" id="pc-bank-pin8"/>
+<text x="1488" y="860" font-size="13" fill="#ffffff" text-anchor="start" font-weight="bold"> 8  GPIO14 / MOSI</text>
+<rect x="1480" y="872" width="255" height="24" fill="#fbc02d" stroke="#555555" id="pc-bank-pin10"/>
+<text x="1488" y="889" font-size="13" fill="#111111" text-anchor="start" font-weight="bold">10  GPIO16 / P4_CS_N</text>
+<rect x="1480" y="901" width="255" height="24" fill="#e6edf6" stroke="#555555" id="pc-bank-pin12"/>
+<text x="1488" y="918" font-size="13" fill="#20242b" text-anchor="start" font-weight="bold">12  GPIO18 / MISO_ARM_N</text>
+<rect x="1480" y="930" width="255" height="24" fill="#7b1fa2" stroke="#555555" id="pc-bank-pin14"/>
+<text x="1488" y="947" font-size="13" fill="#ffffff" text-anchor="start" font-weight="bold">14  GPIO20 / UART RTS</text>
+<rect x="1480" y="959" width="255" height="24" fill="#808080" stroke="#555555" id="pc-bank-pin16"/>
+<text x="1488" y="976" font-size="13" fill="#20242b" text-anchor="start" font-weight="bold">16  GPIO33 / UART TX</text>
+<rect x="1480" y="988" width="255" height="24" fill="#f5f6f8" stroke="#c2c8d0" id="pc-bank-pin18"/>
+<text x="1488" y="1005" font-size="13" fill="#20242b" text-anchor="start" font-weight="normal">18  GPIO46</text>
+<rect x="1480" y="1017" width="255" height="24" fill="#f5f6f8" stroke="#c2c8d0" id="pc-bank-pin20"/>
+<text x="1488" y="1034" font-size="13" fill="#20242b" text-anchor="start" font-weight="normal">20  GPIO48</text>
+<text x="1480" y="1058" font-size="12" fill="#56606e" text-anchor="start" font-weight="normal">USB-A end</text>
+<path d="M 1060 1000 H 1040" fill="none" stroke="#808080" stroke-width="2" stroke-linejoin="round" />
+<rect x="980" y="992" width="60" height="16" fill="#fffaf0" stroke="#8d6e63" id="pull-agon-18" data-agon-pin="18" data-resistance-ohm="15000" data-rail="AGON_3V3"/>
+<text x="1010" y="1004" font-size="11" fill="#20242b" text-anchor="middle" font-weight="bold">15 kΩ</text>
+<path d="M 980 1000 H 940" fill="none" stroke="#d32f2f" stroke-width="2" stroke-linejoin="round" />
+<rect x="938" y="998" width="4" height="4" fill="#d32f2f" stroke="#d32f2f" />
+<path d="M 1060 971 H 1040" fill="none" stroke="#7b1fa2" stroke-width="2" stroke-linejoin="round" />
+<rect x="980" y="963" width="60" height="16" fill="#fffaf0" stroke="#8d6e63" id="pull-agon-20" data-agon-pin="20" data-resistance-ohm="15000" data-rail="AGON_3V3"/>
+<text x="1010" y="975" font-size="11" fill="#20242b" text-anchor="middle" font-weight="bold">15 kΩ</text>
+<path d="M 980 971 H 940" fill="none" stroke="#d32f2f" stroke-width="2" stroke-linejoin="round" />
+<rect x="938" y="969" width="4" height="4" fill="#d32f2f" stroke="#d32f2f" />
+<path d="M 1060 884 H 1040" fill="none" stroke="#fbc02d" stroke-width="2" stroke-linejoin="round" />
+<rect x="980" y="876" width="60" height="16" fill="#fffaf0" stroke="#8d6e63" id="pull-agon-26" data-agon-pin="26" data-resistance-ohm="10000" data-rail="AGON_3V3"/>
+<text x="1010" y="888" font-size="11" fill="#20242b" text-anchor="middle" font-weight="bold">10 kΩ</text>
+<path d="M 980 884 H 940" fill="none" stroke="#d32f2f" stroke-width="2" stroke-linejoin="round" />
+<rect x="938" y="882" width="4" height="4" fill="#d32f2f" stroke="#d32f2f" />
+<path d="M 885 699 V 1283" fill="none" stroke="#dce0e6" stroke-width="1" stroke-linejoin="round" />
+<path d="M 395 768 H 431" fill="none" stroke="#111111" stroke-width="3" stroke-linejoin="round" id="jumper-agon-33"/>
+<path d="M 431 768 H 499 L 580 797" fill="none" stroke="white" stroke-width="7" stroke-linejoin="round" />
+<path d="M 431 768 H 499 L 580 797" fill="none" stroke="#111111" stroke-width="3" stroke-linejoin="round" id="lead-ext1-3" data-agon-pin="33" data-pc-pin="3" data-signal="GND"/>
+<circle cx="431" cy="768" r="4" fill="#fff" stroke="#333" id="terminal-33"/>
+<path d="M 1295 797 H 1331" fill="none" stroke="#6d4c41" stroke-width="3" stroke-linejoin="round" id="jumper-agon-32"/>
+<path d="M 1331 797 H 1399 L 1480 855" fill="none" stroke="white" stroke-width="7" stroke-linejoin="round" />
+<path d="M 1331 797 H 1399 L 1480 855" fill="none" stroke="#6d4c41" stroke-width="3" stroke-linejoin="round" id="lead-ext1-8" data-agon-pin="32" data-pc-pin="8" data-signal="MOSI"/>
+<circle cx="1331" cy="797" r="4" fill="#fff" stroke="#333" id="terminal-32"/>
+<rect x="1339" y="789" width="57" height="16" fill="#f5f6f8" stroke="#555555" id="isolation-ext1-8"/>
+<text x="1367" y="801" font-size="10" fill="#20242b" text-anchor="middle" font-weight="bold">ISO</text>
+<path d="M 395 797 H 431" fill="none" stroke="#7b1fa2" stroke-width="3" stroke-linejoin="round" id="jumper-agon-31"/>
+<path d="M 431 797 H 499 L 580 884" fill="none" stroke="white" stroke-width="7" stroke-linejoin="round" />
+<path d="M 431 797 H 499 L 580 884" fill="none" stroke="#7b1fa2" stroke-width="3" stroke-linejoin="round" id="lead-ext1-9" data-agon-pin="31" data-pc-pin="9" data-signal="SCK"/>
+<circle cx="431" cy="797" r="4" fill="#fff" stroke="#333" id="terminal-31"/>
+<rect x="439" y="789" width="57" height="16" fill="#f5f6f8" stroke="#555555" id="isolation-ext1-9"/>
+<text x="467" y="801" font-size="10" fill="#20242b" text-anchor="middle" font-weight="bold">ISO</text>
+<path d="M 1295 884 H 1331" fill="none" stroke="#fbc02d" stroke-width="3" stroke-linejoin="round" id="jumper-agon-26"/>
+<path d="M 1331 884 H 1399 L 1480 884" fill="none" stroke="white" stroke-width="7" stroke-linejoin="round" />
+<path d="M 1331 884 H 1399 L 1480 884" fill="none" stroke="#fbc02d" stroke-width="3" stroke-linejoin="round" id="lead-ext1-10" data-agon-pin="26" data-pc-pin="10" data-signal="P4_CS_N"/>
+<circle cx="1331" cy="884" r="4" fill="#fff" stroke="#333" id="terminal-26"/>
+<rect x="1339" y="876" width="57" height="16" fill="#f5f6f8" stroke="#555555" id="isolation-ext1-10"/>
+<text x="1367" y="888" font-size="10" fill="#20242b" text-anchor="middle" font-weight="bold">ISO</text>
+<path d="M 395 855 H 431" fill="none" stroke="#555555" stroke-width="5" stroke-linejoin="round" />
+<path d="M 395 855 H 431" fill="none" stroke="#ffffff" stroke-width="3" stroke-linejoin="round" id="jumper-agon-27"/>
+<path d="M 431 855 H 499 L 580 913" fill="none" stroke="white" stroke-width="7" stroke-linejoin="round" />
+<path d="M 431 855 H 499 L 580 913" fill="none" stroke="#555555" stroke-width="5" stroke-linejoin="round" />
+<path d="M 431 855 H 499 L 580 913" fill="none" stroke="#ffffff" stroke-width="3" stroke-linejoin="round" id="lead-ext1-11" data-agon-pin="27" data-pc-pin="11" data-signal="MISO"/>
+<circle cx="431" cy="855" r="4" fill="#fff" stroke="#333" id="terminal-27"/>
+<rect x="439" y="847" width="57" height="16" fill="#f5f6f8" stroke="#555555" id="isolation-ext1-11"/>
+<text x="467" y="859" font-size="10" fill="#20242b" text-anchor="middle" font-weight="bold">MISO gate</text>
+<path d="M 395 971 H 431" fill="none" stroke="#f57c00" stroke-width="3" stroke-linejoin="round" id="jumper-agon-19"/>
+<path d="M 431 971 H 499 L 580 942" fill="none" stroke="white" stroke-width="7" stroke-linejoin="round" />
+<path d="M 431 971 H 499 L 580 942" fill="none" stroke="#f57c00" stroke-width="3" stroke-linejoin="round" id="lead-ext1-13" data-agon-pin="19" data-pc-pin="13" data-signal="UART CTS"/>
+<circle cx="431" cy="971" r="4" fill="#fff" stroke="#333" id="terminal-19"/>
+<path d="M 1295 971 H 1331" fill="none" stroke="#7b1fa2" stroke-width="3" stroke-linejoin="round" id="jumper-agon-20"/>
+<path d="M 1331 971 H 1399 L 1480 942" fill="none" stroke="white" stroke-width="7" stroke-linejoin="round" />
+<path d="M 1331 971 H 1399 L 1480 942" fill="none" stroke="#7b1fa2" stroke-width="3" stroke-linejoin="round" id="lead-ext1-14" data-agon-pin="20" data-pc-pin="14" data-signal="UART RTS"/>
+<circle cx="1331" cy="971" r="4" fill="#fff" stroke="#333" id="terminal-20"/>
+<path d="M 395 1000 H 431" fill="none" stroke="#fbc02d" stroke-width="3" stroke-linejoin="round" id="jumper-agon-17"/>
+<path d="M 431 1000 H 499 L 580 971" fill="none" stroke="white" stroke-width="7" stroke-linejoin="round" />
+<path d="M 431 1000 H 499 L 580 971" fill="none" stroke="#fbc02d" stroke-width="3" stroke-linejoin="round" id="lead-ext1-15" data-agon-pin="17" data-pc-pin="15" data-signal="UART RX"/>
+<circle cx="431" cy="1000" r="4" fill="#fff" stroke="#333" id="terminal-17"/>
+<path d="M 1295 1000 H 1331" fill="none" stroke="#808080" stroke-width="3" stroke-linejoin="round" id="jumper-agon-18"/>
+<path d="M 1331 1000 H 1399 L 1480 971" fill="none" stroke="white" stroke-width="7" stroke-linejoin="round" />
+<path d="M 1331 1000 H 1399 L 1480 971" fill="none" stroke="#808080" stroke-width="3" stroke-linejoin="round" id="lead-ext1-16" data-agon-pin="18" data-pc-pin="16" data-signal="UART TX"/>
+<circle cx="1331" cy="1000" r="4" fill="#fff" stroke="#333" id="terminal-18"/>
+<path d="M 395 1058 H 431" fill="none" stroke="#1976d2" stroke-width="3" stroke-linejoin="round" id="jumper-agon-13"/>
+<path d="M 431 1058 H 499 L 580 1029" fill="none" stroke="white" stroke-width="7" stroke-linejoin="round" />
+<path d="M 431 1058 H 499 L 580 1029" fill="none" stroke="#1976d2" stroke-width="3" stroke-linejoin="round" id="lead-ext1-19" data-agon-pin="13" data-pc-pin="19" data-signal="READY_N"/>
+<circle cx="431" cy="1058" r="4" fill="#fff" stroke="#333" id="terminal-13"/>
+<rect x="439" y="1050" width="57" height="16" fill="#f5f6f8" stroke="#555555" id="isolation-ext1-19"/>
+<text x="467" y="1062" font-size="10" fill="#20242b" text-anchor="middle" font-weight="bold">ISO</text>
+<path d="M 40 1294 H 1760" fill="none" stroke="#c2c8d0" stroke-width="1" stroke-linejoin="round" />
+<text x="40" y="1328" font-size="20" fill="#20242b" text-anchor="start" font-weight="bold">Agon breadboard pulls and SPI isolation</text>
+<text x="40" y="1358" font-size="17" fill="#20242b" text-anchor="start" font-weight="normal">Pull-ups to Agon +3.3 V: 15 kΩ on the four UART lines, 10 kΩ on READY_N (PD4) and P4_CS_N (PB5).</text>
+<text x="40" y="1386" font-size="16" fill="#20242b" text-anchor="start" font-weight="normal">Move the existing 10 kΩ pull-up from PD7 to PB5. Remove the pulls on PC4–PC7 and PD5.</text>
+<text x="40" y="1414" font-size="16" fill="#20242b" text-anchor="start" font-weight="normal">ISO marks an isolation stage. The MISO gate must release the shared SD bus when P4 is deselected, reset or unpowered.</text>
+<text x="40" y="1442" font-size="16" fill="#20242b" text-anchor="start" font-weight="normal">Isolation must keep P4 CS inactive if its output floats. Keep the GPIO20 and GPIO32 sensing links open and the rails separate.</text>
+<text x="40" y="1470" font-size="16" fill="#20242b" text-anchor="start" font-weight="normal">READY_N on GPIO47 needs P4 LDO4 at 3.3 V. This layout moves P4 UART RX and TX; use a matching firmware pin map.</text>
+<text x="40" y="1497" font-size="13" fill="#56606e" text-anchor="start" font-weight="normal">Pin references: Olimex AgonLight2 Rev B GPIO1 and ESP32-P4-PC Rev C EXT1</text>
+</g>
+<path d="M 40 1042 H 1760" fill="none" stroke="#c2c8d0" stroke-width="1" stroke-linejoin="round" />
+<text x="40" y="1077" font-size="21" fill="#20242b" text-anchor="start" font-weight="bold">MISO gate</text>
+<text x="1000" y="1140" font-size="17" fill="#20242b" text-anchor="middle" font-weight="bold">U1 · SN74LV125AN · DIP-14 top view</text>
+<rect x="920" y="1152" width="160" height="364" fill="#262a31" stroke="#16191d" rx="9" id="miso-u1-body"/>
+<path d="M 985 1152 A 15 15 0 0 0 1015 1152" fill="none" stroke="#f5f6f8" stroke-width="2" stroke-linejoin="round" />
+<circle cx="928" cy="1162" r="3" fill="#f5f6f8"/>
+<rect x="833" y="1159" width="87" height="22" fill="#f5f6f8" stroke="#555555" id="miso-u1-pin1" data-net="MISO_OE_N"/>
+<text x="841" y="1175" font-size="14" fill="#20242b" text-anchor="start" font-weight="bold"> 1  1/OE</text>
+<rect x="833" y="1213" width="87" height="22" fill="#f5f6f8" stroke="#555555" id="miso-u1-pin2" data-net="P4_MISO"/>
+<text x="841" y="1229" font-size="14" fill="#20242b" text-anchor="start" font-weight="bold"> 2  1A</text>
+<rect x="350" y="1211" width="315" height="26" fill="#ffffff" stroke="#555555" id="miso-ext1-pin11" data-net="P4_MISO"/>
+<text x="358" y="1229" font-size="14" fill="#111111" text-anchor="start" font-weight="bold">P4  11  GPIO17 / MISO</text>
+<path d="M 665 1224 H 833" fill="none" stroke="#555555" stroke-width="2" stroke-linejoin="round" />
+<text x="749" y="1216" font-size="13" fill="#20242b" text-anchor="middle" font-weight="bold">P4_MISO</text>
+<rect x="833" y="1267" width="87" height="22" fill="#f5f6f8" stroke="#555555" id="miso-u1-pin3" data-net="AGON_SD_MISO"/>
+<text x="841" y="1283" font-size="14" fill="#20242b" text-anchor="start" font-weight="bold"> 3  1Y</text>
+<rect x="350" y="1265" width="315" height="26" fill="#ffffff" stroke="#555555" id="miso-agon-pin27" data-net="AGON_SD_MISO"/>
+<text x="358" y="1283" font-size="14" fill="#111111" text-anchor="start" font-weight="bold">Agon  27  PB6 / MISO</text>
+<path d="M 665 1278 H 833" fill="none" stroke="#555555" stroke-width="2" stroke-linejoin="round" />
+<text x="749" y="1270" font-size="13" fill="#20242b" text-anchor="middle" font-weight="bold">AGON_SD_MISO</text>
+<rect x="833" y="1321" width="87" height="22" fill="#f5f6f8" stroke="#555555" id="miso-u1-pin4" data-net="MISO_ARM_N"/>
+<text x="841" y="1337" font-size="14" fill="#20242b" text-anchor="start" font-weight="bold"> 4  2/OE</text>
+<rect x="350" y="1319" width="315" height="26" fill="#e6edf6" stroke="#555555" id="miso-ext1-pin12" data-net="MISO_ARM_N"/>
+<text x="358" y="1337" font-size="14" fill="#20242b" text-anchor="start" font-weight="bold">P4  12  GPIO18 / MISO_ARM_N</text>
+<path d="M 665 1332 H 833" fill="none" stroke="#e6edf6" stroke-width="2" stroke-linejoin="round" />
+<text x="749" y="1324" font-size="13" fill="#20242b" text-anchor="middle" font-weight="bold">MISO_ARM_N</text>
+<rect x="833" y="1375" width="87" height="22" fill="#f5f6f8" stroke="#555555" id="miso-u1-pin5" data-net="P4_CS_IN_N"/>
+<text x="841" y="1391" font-size="14" fill="#20242b" text-anchor="start" font-weight="bold"> 5  2A</text>
+<rect x="350" y="1373" width="315" height="26" fill="#fbc02d" stroke="#555555" id="miso-ext1-pin10" data-net="P4_CS_IN_N"/>
+<text x="358" y="1391" font-size="14" fill="#111111" text-anchor="start" font-weight="bold">P4  10  GPIO16 / P4_CS_N</text>
+<path d="M 665 1386 H 833" fill="none" stroke="#fbc02d" stroke-width="2" stroke-linejoin="round" />
+<text x="749" y="1378" font-size="13" fill="#20242b" text-anchor="middle" font-weight="bold">P4_CS_IN_N</text>
+<rect x="833" y="1429" width="87" height="22" fill="#f5f6f8" stroke="#555555" id="miso-u1-pin6" data-net="MISO_OE_N"/>
+<text x="841" y="1445" font-size="14" fill="#20242b" text-anchor="start" font-weight="bold"> 6  2Y</text>
+<rect x="833" y="1483" width="87" height="22" fill="#f5f6f8" stroke="#555555" id="miso-u1-pin7" data-net="GND"/>
+<text x="841" y="1499" font-size="14" fill="#20242b" text-anchor="start" font-weight="bold"> 7  GND</text>
+<rect x="350" y="1464" width="315" height="26" fill="#111111" stroke="#555555" id="miso-agon-pin33" data-net="GND"/>
+<text x="358" y="1482" font-size="14" fill="#ffffff" text-anchor="start" font-weight="bold">Agon  33  GND</text>
+<path d="M 665 1477 H 740" fill="none" stroke="#111111" stroke-width="2" stroke-linejoin="round" />
+<text x="702" y="1469" font-size="13" fill="#20242b" text-anchor="middle" font-weight="bold">GND</text>
+<rect x="350" y="1498" width="315" height="26" fill="#111111" stroke="#555555" id="miso-ext1-pin3" data-net="GND"/>
+<text x="358" y="1516" font-size="14" fill="#ffffff" text-anchor="start" font-weight="bold">P4   3  GND</text>
+<path d="M 665 1511 H 740" fill="none" stroke="#111111" stroke-width="2" stroke-linejoin="round" />
+<text x="702" y="1503" font-size="13" fill="#20242b" text-anchor="middle" font-weight="bold">GND</text>
+<path d="M 833 1494 H 740 M 740 1477 V 1511" fill="none" stroke="#555555" stroke-width="2" stroke-linejoin="round" />
+<circle cx="740" cy="1494" r="3" fill="#555555"/>
+<rect x="1080" y="1159" width="87" height="22" fill="#f5f6f8" stroke="#555555" id="miso-u1-pin14" data-net="P4_3V3"/>
+<text x="1088" y="1175" font-size="14" fill="#20242b" text-anchor="start" font-weight="bold">14  VCC</text>
+<rect x="1350" y="1157" width="315" height="26" fill="#f5f6f8" stroke="#555555" id="miso-ext1-pin1" data-net="P4_3V3"/>
+<text x="1358" y="1175" font-size="14" fill="#20242b" text-anchor="start" font-weight="bold">P4   1  +3.3 V</text>
+<path d="M 1350 1170 H 1167" fill="none" stroke="#f5f6f8" stroke-width="2" stroke-linejoin="round" />
+<text x="1258" y="1162" font-size="13" fill="#20242b" text-anchor="middle" font-weight="bold">P4_3V3</text>
+<rect x="1080" y="1213" width="87" height="22" fill="#f5f6f8" stroke="#555555" id="miso-u1-pin13" data-net="P4_3V3"/>
+<text x="1088" y="1229" font-size="14" fill="#20242b" text-anchor="start" font-weight="bold">13  4/OE</text>
+<path d="M 1167 1224 H 1209" fill="none" stroke="#555555" stroke-width="2" stroke-linejoin="round" />
+<text x="1217" y="1229" font-size="14" fill="#20242b" text-anchor="start" font-weight="bold">P4_3V3</text>
+<rect x="1080" y="1267" width="87" height="22" fill="#f5f6f8" stroke="#555555" id="miso-u1-pin12" data-net="GND"/>
+<text x="1088" y="1283" font-size="14" fill="#20242b" text-anchor="start" font-weight="bold">12  4A</text>
+<path d="M 1167 1278 H 1209" fill="none" stroke="#555555" stroke-width="2" stroke-linejoin="round" />
+<text x="1217" y="1283" font-size="14" fill="#20242b" text-anchor="start" font-weight="bold">GND</text>
+<rect x="1080" y="1321" width="87" height="22" fill="#f5f6f8" stroke="#555555" id="miso-u1-pin11" data-net="NC"/>
+<text x="1088" y="1337" font-size="14" fill="#20242b" text-anchor="start" font-weight="bold">11  4Y</text>
+<path d="M 1178 1328 L 1186 1336 M 1178 1336 L 1186 1328" fill="none" stroke="#555555" stroke-width="1.5" stroke-linejoin="round" />
+<path d="M 1167 1332 H 1182" fill="none" stroke="#555555" stroke-width="2" stroke-linejoin="round" />
+<text x="1190" y="1337" font-size="14" fill="#20242b" text-anchor="start" font-weight="bold">NC</text>
+<rect x="1080" y="1375" width="87" height="22" fill="#f5f6f8" stroke="#555555" id="miso-u1-pin10" data-net="P4_3V3"/>
+<text x="1088" y="1391" font-size="14" fill="#20242b" text-anchor="start" font-weight="bold">10  3/OE</text>
+<path d="M 1167 1386 H 1209" fill="none" stroke="#555555" stroke-width="2" stroke-linejoin="round" />
+<text x="1217" y="1391" font-size="14" fill="#20242b" text-anchor="start" font-weight="bold">P4_3V3</text>
+<rect x="1080" y="1429" width="87" height="22" fill="#f5f6f8" stroke="#555555" id="miso-u1-pin9" data-net="GND"/>
+<text x="1088" y="1445" font-size="14" fill="#20242b" text-anchor="start" font-weight="bold"> 9  3A</text>
+<path d="M 1167 1440 H 1209" fill="none" stroke="#555555" stroke-width="2" stroke-linejoin="round" />
+<text x="1217" y="1445" font-size="14" fill="#20242b" text-anchor="start" font-weight="bold">GND</text>
+<rect x="1080" y="1483" width="87" height="22" fill="#f5f6f8" stroke="#555555" id="miso-u1-pin8" data-net="NC"/>
+<text x="1088" y="1499" font-size="14" fill="#20242b" text-anchor="start" font-weight="bold"> 8  3Y</text>
+<path d="M 1178 1490 L 1186 1498 M 1178 1498 L 1186 1490" fill="none" stroke="#555555" stroke-width="1.5" stroke-linejoin="round" />
+<path d="M 1167 1494 H 1182" fill="none" stroke="#555555" stroke-width="2" stroke-linejoin="round" />
+<text x="1190" y="1499" font-size="14" fill="#20242b" text-anchor="start" font-weight="bold">NC</text>
+<path d="M 833 1440 H 290 V 1170 H 833 M 290 1305 H 100" fill="none" stroke="#555555" stroke-width="2" stroke-linejoin="round" id="miso-oe-feedback" data-net="MISO_OE_N"/>
+<circle cx="290" cy="1305" r="4" fill="#555555"/>
+<text x="100" y="1294" font-size="14" fill="#20242b" text-anchor="start" font-weight="bold">MISO_OE_N</text>
+<text x="100" y="1327" font-size="14" fill="#20242b" text-anchor="start" font-weight="normal">R2 pull-up →</text>
+<g transform="translate(-1385 433)">
+<text x="1450" y="1140" font-size="16" fill="#20242b" text-anchor="start" font-weight="bold">U1 supply bypass</text>
+<text x="1450" y="1175" font-size="14" fill="#20242b" text-anchor="start" font-weight="bold">P4_3V3</text>
+<path d="M 1485 1182 V 1204 M 1464 1204 H 1506 M 1464 1214 H 1506 M 1485 1214 V 1237" fill="none" stroke="#555555" stroke-width="2" stroke-linejoin="round" />
+<text x="1515" y="1214" font-size="14" fill="#20242b" text-anchor="start" font-weight="normal">C1 · 100 nF</text>
+<text x="1450" y="1256" font-size="14" fill="#20242b" text-anchor="start" font-weight="bold">GND</text>
+<text x="1450" y="1281" font-size="14" fill="#20242b" text-anchor="start" font-weight="normal">Place C1 close to pins 14 and 7.</text>
+</g>
+<text x="1360" y="1580" font-size="14" fill="#20242b" text-anchor="end" font-weight="bold">MISO_ARM_N</text>
+<path d="M 1368 1575 H 1394 M 1514 1575 H 1540" fill="none" stroke="#555555" stroke-width="2" stroke-linejoin="round" />
+<rect x="1394" y="1564" width="120" height="22" fill="#fffaf0" stroke="#8d6e63" id="miso-pullup-r1" data-net="MISO_ARM_N" data-rail="P4_3V3" data-resistance-ohm="10000"/>
+<text x="1454" y="1580" font-size="13" fill="#20242b" text-anchor="middle" font-weight="bold">R1 · 10 kΩ</text>
+<text x="1548" y="1580" font-size="14" fill="#20242b" text-anchor="start" font-weight="bold">P4_3V3</text>
+<text x="1360" y="1614" font-size="14" fill="#20242b" text-anchor="end" font-weight="bold">MISO_OE_N</text>
+<path d="M 1368 1609 H 1394 M 1514 1609 H 1540" fill="none" stroke="#555555" stroke-width="2" stroke-linejoin="round" />
+<rect x="1394" y="1598" width="120" height="22" fill="#fffaf0" stroke="#8d6e63" id="miso-pullup-r2" data-net="MISO_OE_N" data-rail="P4_3V3" data-resistance-ohm="10000"/>
+<text x="1454" y="1614" font-size="13" fill="#20242b" text-anchor="middle" font-weight="bold">R2 · 10 kΩ</text>
+<text x="1548" y="1614" font-size="14" fill="#20242b" text-anchor="start" font-weight="bold">P4_3V3</text>
+<text x="1360" y="1648" font-size="14" fill="#20242b" text-anchor="end" font-weight="bold">P4_CS_IN_N</text>
+<path d="M 1368 1643 H 1394 M 1514 1643 H 1540" fill="none" stroke="#555555" stroke-width="2" stroke-linejoin="round" />
+<rect x="1394" y="1632" width="120" height="22" fill="#fffaf0" stroke="#8d6e63" id="miso-pullup-r3" data-net="P4_CS_IN_N" data-rail="P4_3V3" data-resistance-ohm="10000"/>
+<text x="1454" y="1648" font-size="13" fill="#20242b" text-anchor="middle" font-weight="bold">R3 · 10 kΩ</text>
+<text x="1548" y="1648" font-size="14" fill="#20242b" text-anchor="start" font-weight="bold">P4_3V3</text>
+<text x="65" y="1736" font-size="16" fill="#20242b" text-anchor="start" font-weight="bold">GPIO18 releases MISO_ARM_N during reset. Pull it low only after configuring and arming SPI.</text>
+<text x="65" y="1761" font-size="16" fill="#20242b" text-anchor="start" font-weight="normal">U1 channel 2 then passes P4_CS_IN_N (after the CS isolator) to MISO_OE_N. U1 is off when P4_3V3 is off.</text>
+</svg>

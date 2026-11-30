@@ -37,7 +37,7 @@ owns or publishes payload integrity/completion to applications.
 
 Hardware references are unchanged: official `agon-docs/docs/GPIO.md`, the
 Zilog register contract already retained in the development précis, and the
-[current P4-PC harness](../../../hardware/designs/light2-p4pc-harness-draft/README.md).
+[current P4-PC harness](../../../hardware/designs/light2-p4pc-parlio/README.md).
 CLOCK's physical pull-down and VALID/READY pull-ups agree with reset levels.
 No reference checkout was changed. No new pins, wires or ICs are requested.
 

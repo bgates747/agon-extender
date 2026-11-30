@@ -87,7 +87,7 @@ The resistor values and power wiring are defined explicitly in
 From the repository root:
 
 ```text
-.venv/bin/python hardware/designs/light2-p4pc-harness-draft/export_diagram.py
+.venv/bin/python hardware/designs/light2-p4pc-parlio/export_diagram.py
 ```
 
 Regeneration does not access either board. This drawing does not authorize

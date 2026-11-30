@@ -153,7 +153,7 @@ plus READY_N, CLOCK and VALID_N. Its GPIO20/32 sensing options must remain
 disconnected. See [BOARD-001](tasks/BOARD-001.md) for pending physical review and
 bench gates; compile success does not qualify that wiring or authorize flashing.
 
-The [current wiring drawing and mapping](../hardware/designs/light2-p4pc-harness-draft/README.md)
+The [current wiring drawing and mapping](../hardware/designs/light2-p4pc-parlio/README.md)
 retain the original assignments. The Author arranged the bench to suit that
 mapping and withdrew the reversed-PC proposal. The unchanged PC board JSON
 and existing PC build outputs match this restored mapping; no firmware

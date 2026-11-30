@@ -10,7 +10,7 @@ only. Pins, nets, components, and electrical connectivity remain authoritative
 inside the applicable revisioned design or fixture profile.
 
 The current P4-PC mapping has a separate
-[wiring review drawing](designs/light2-p4pc-harness-draft/README.md), with complete
+[wiring review drawing](designs/light2-p4pc-parlio/README.md), with complete
 Agon/P4-PC headers, eight data/UART lanes and dedicated READY/CLOCK/VALID lines.
 The Author confirms on2026-10-08 that the migration followed that specification.
 The restored drawing and native P4-PC profile match; this is reported construction,

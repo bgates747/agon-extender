@@ -16,7 +16,7 @@ import xml.etree.ElementTree as ET
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-BASE = ROOT / 'hardware/designs/light2-p4pc-harness-draft/wiring-diagram.svg'
+BASE = ROOT / 'hardware/designs/light2-p4pc-parlio/wiring-diagram.svg'
 PROFILE = ROOT / 'vdp/build/boards/p4-pc.json'
 NS = 'http://www.w3.org/2000/svg'
 ET.register_namespace('', NS)
@@ -123,7 +123,7 @@ for y,s in [(1254,'All eight data wires, three handshake/clock wires,'),
             (1320,'Orange lead stays on GPIO48; it is now TX in software.'),
             (1350,'TX48/RX47 passes the actual five-command AT test.'),
             (1380,'No dot at a crossing means the wires are not joined.')]:text(1880,y,s,17)
-text(1870,1488,'Base: light2-p4pc-harness-draft · Rev C manufacturer reference',15,'#56606e')
+text(1870,1488,'Base: light2-p4pc-parlio · Rev C manufacturer reference',15,'#56606e')
 text(1870,1514,'Task: NET-008 · 2026-11-09 · Author-reported wiring',15,'#56606e')
 
 actual_old=[dict(e.attrib) for e in base.iter(tag('path')) if e.attrib in old_paths]

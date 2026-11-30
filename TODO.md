@@ -59,9 +59,15 @@ classification does not grant new execution or waive human acceptance.
 
 ## Near-term bench reliability investigation
 
+- [ ] **[BENCH-025 — Own fixture reports from invocation through SD cleanup](docs/tasks/BENCH-025.md)** — Plan approved with exact-file cleanup after durable archival and conclusive ownership, including semantically rejected reports. Nurples pilot and historical cleanup have separate gates.
+
 - [ ] **[BENCH-022 — Audit recent Olimex runner reliability](docs/tasks/BENCH-022.md)** — Three shared runner corrections passed offline qualification. Pending real-job qualification. USB sync investigation deferred.
 
 - [ ] **[REMOTE-009 — P4-staged fast mainboard transfers](docs/tasks/REMOTE-009.md)** — Bounded staged transfer and sequential-reader passes:1.1MB upload43.24s; new download43.57s versus250.92s matched control (5.759×), exact bytes and clean CLI/released custody. Faster listener accepted/installed with verified rollback, immutable archives and current tool selection. Paired production/version closeout and broader qualification remain; per-record UART replies remain explicit.
+- [x] **[REMOTE-010 — On-screen SD transfer progress](docs/tasks/REMOTE-010.md)** — Accepted and commissioned on Olimex.
+- [x] **[REMOTE-011 — Incremental SD staging for Olimex fixtures](docs/tasks/REMOTE-011.md)** — Qualified the incremental runner and corrected fixture on Olimex.
+- [ ] **[REMOTE-012 — Benchmark 512-byte SD writes in sdserve](docs/tasks/REMOTE-012.md)** — Proposed listener-only comparison.
+- [ ] **[REMOTE-013 — Seed Olimex incremental staging from the existing SD card](docs/tasks/REMOTE-013.md)** — Proposed offboard maintenance window after Wolf’s E1L1 demo.
 
 - [ ] **[BENCH-010 — Paired-reset admission and USB capture reliability](docs/tasks/BENCH-010.md)** — Host serial-open reset repaired. [FSIM recovery R03](docs/tasks/BENCH-010/FSIM-RECOVERY-R03.md) restores verified Legacy CLI/read/EXIT and returns clean custody; overlapping Author recovery prevents sole-agent causality. Broader admission/reset investigation and prior bounded R02 limits remain.
 
@@ -113,6 +119,8 @@ classification does not grant new execution or waive human acceptance.
 ## Next-work candidates and remaining implementation
 
 - [ ] **[PORT-008 — Eight-bit bidirectional ExExt transport](docs/tasks/PORT-008.md)** — Two-way SD transfers are qualified and released as [Olimex v0.3.0](production/README.md). Keep the [intermittent upload stall](docs/tasks/PORT-008/PARLIO-UPLOAD-STALL.md) open and capture the next failure before recovery. The [forward rate comparison](docs/tasks/PORT-008/TRANSFER-RATE-COMPARISON-RESULTS.md) measured 340.35 kB/s at 8192 bytes. The [VALID filter cost benchmark](docs/tasks/PORT-008/FILTER-COST-R01.md), broader async admission and P08-D02/warm-reset remain open.
+
+- [ ] **[HW-004 — AgonLight2 to P4-PC hardware SPI harness experiment](docs/tasks/HW-004.md)** — Prepare separate PARLIO and SPI drawing directories, then stop for the wiring discussion.
 
 - [ ] **[REMOTE-007 — Restore staged WebDAV file transfers](docs/tasks/REMOTE-007.md)** — Metadata requests succeed but file GET returns HTTP 500 on the current bench; checked foreground EMOS listener transfers work. Bounded reproduction, fault isolation, repair and Legacy/ExCom/file-manager validation planned; execution not started.
 
@@ -184,6 +192,8 @@ classification does not grant new execution or waive human acceptance.
 
 
 ## Parked, blocked and unscheduled work
+
+- [ ] **[RESEARCH-010 — Direct P4 access to the Agon SD card](docs/tasks/RESEARCH-010.md)** — Investigate exclusive card handoff for bench staging and collection through a switched SD socket interposer. Parked while the current SPI harness experiment proceeds.
 
 
 - [ ] **[BENCH-008](docs/tasks/BENCH-008.md)** — Correct output but worse frame rate with replacement deltas; initial experiment complete. B08-06 cost investigation deferred until Author resumes; pre-experiment P4 firmware restored after the regression.
