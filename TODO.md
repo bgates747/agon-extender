@@ -59,7 +59,7 @@ classification does not grant new execution or waive human acceptance.
 
 ## Near-term bench reliability investigation
 
-- [ ] **[BENCH-025 — Own fixture reports from invocation through SD cleanup](docs/tasks/BENCH-025.md)** — Two-run Nurples pilot passed and the standard runner is promoted. Item 006 remains open for the historical SD backlog inventory.
+- [ ] **[BENCH-025 — Own fixture reports from invocation through SD cleanup](docs/tasks/BENCH-025.md)** — Two-run Nurples pilot passed and the standard runner is promoted. Item 006 remains open for the historical SD backlog inventory. Items 017 and 018 are approved for rollout at the next handoff.
 
 - [ ] **[BENCH-022 — Audit recent Olimex runner reliability](docs/tasks/BENCH-022.md)** — Three shared runner corrections passed offline qualification. Pending real-job qualification. USB sync investigation deferred.
 

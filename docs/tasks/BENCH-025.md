@@ -6,8 +6,9 @@ collection without replaying the fixture, and remove an owned SD copy only
 after the Pi has safely recorded it. Smith approved the plan on November 27,
 2026, with the revised D03 cleanup rule below.
 Extender owns the shared design and runner. Nurples owns its pilot fixture.
-The two-run hardware pilot passed on November 30. The commissioned shared
-runner is `295d586e`. Historical SD backlog review remains open under item 006.
+The two-run hardware pilot passed on November 30. Historical SD backlog
+review remains open under item 006. Smith approved rollout of items 017 and
+018 at the next handoff.
 
 ## Starting evidence
 
@@ -419,6 +420,22 @@ schedule zero payload bytes. Stop for review before implementation.
   binding and physical suite. The new inventory binding used the retained
   verified handback, and all four physical cases passed at `295d586e`.
   Production was returned to app1 and the scheduler confirmed check-in.
+
+- **[BENCH-025-017 — Pause and wake after a selected phase](BENCH-025/PAUSE-AND-WAKE-PLAN.md).**
+  Let the operator stop a detached batch at any planned phase boundary and
+  wake the owning agent after the worker joins. Keep the reservation and the
+  firmware reached at that boundary while Smith decides what to run next.
+  Extender owns the launcher, notification integration and bench guidance.
+  The pilot proved pause, wake and repeat. It also exposed the FIFO
+  fingerprint issue. The grant ID fix passed offline and Smith approved
+  its rollout at the next handoff.
+
+- **[BENCH-025-018 — Version job packets at generation](BENCH-025/RUNNER-VERSIONING.md).**
+  Record the generating runner's source revision and packet contract.
+  Preflight rejects unsupported versions before device work. Operators
+  have standing authority to bring stale packets and project scripts into
+  compliance while retaining their reservations. Offline qualification
+  passed and Smith approved rollout at the next handoff.
 
 ## Implementation freeze
 
