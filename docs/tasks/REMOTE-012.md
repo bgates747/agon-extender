@@ -122,7 +122,7 @@ Smith approved implementation, offline ROM and stack checks, and Olimex
 qualification after those checks pass. The hardware run must use the two
 MOSlet-owned slots and preserve the acknowledged 512-byte fallback.
 
-- [ ] **REMOTE-012-008 — Bind two receive slots in the foreground MOSlet.**
+- [x] **REMOTE-012-008 — Bind two receive slots in the foreground MOSlet.**
   Reuse the listener's existing 540-byte receive area as the first slot and
   add one 540-byte slot in the same MOSlet. Each holds 512 file bytes and the
   28-byte logical WRITE header. Keep the replay cache separate. EMOS validates
@@ -135,7 +135,7 @@ MOSlet-owned slots and preserve the acknowledged 512-byte fallback.
   reused. Check peak MOSlet stack and ROM fit. The current linked MOSlet would
   have 761 bytes above static storage after adding the slot, before new
   bookkeeping. The named Eirene candidate has 337 bytes of free ROM.
-- [ ] **REMOTE-012-009 — Stream over existing UART1 RTS/CTS.** Negotiate an
+- [x] **REMOTE-012-009 — Stream over existing UART1 RTS/CTS.** Negotiate an
   explicit streaming capability before opening the file. The P4 console
   owner sends consecutive WRITE blocks at the current baud, with no
   per-block success response. EMOS backpressures P4 TX via its existing RTS
@@ -146,7 +146,7 @@ MOSlet-owned slots and preserve the acknowledged 512-byte fallback.
   sufficient space is available. If the current RTS owner can't guarantee
   this bound, report the concrete gap before choosing another design.
   Keep outbound error replies possible while inbound data is paused.
-- [ ] **REMOTE-012-010 — Preserve completion and error semantics.** Keep
+- [x] **REMOTE-012-010 — Preserve completion and error semantics.** Keep
   BEGIN confirmation. Validate transfer identity, order, offset and size on
   every block with the existing checksum-free framing. Drain both slots
   before FINISH succeeds. The terminal result confirms the exact count
@@ -166,3 +166,39 @@ MOSlet-owned slots and preserve the acknowledged 512-byte fallback.
   status, and an UART1 capture that shows RTS pauses and sent bytes.
   Verify exact file content offboard if the card is available. Leave
   production promotion for review.
+
+### Olimex RTS/CTS streaming results
+
+The streaming candidate uses two receive slots owned by sdserve. EMOS
+registers their span, assembles packets there and keeps its existing RTS
+output paused while both slots are occupied. The standalone Eirene ROM is
+130,727 bytes before padding, leaving 345 bytes. Linked checks passed.
+The MOSlet leaves 2,185 bytes above static storage. The target compiler and
+call-path audit account for 1,874 bytes, with another 192 allowed for
+assembly, startup and IRQ use, leaving 119 bytes of modeled margin.
+This is a static result. No runtime stack watermark was captured.
+
+The P4/EMOS/listener candidate passed both physical UART-only uploads.
+The staged receipts report exact payload lengths and zero transfer errors.
+
+| Payload | Acknowledged 512-byte P4-to-SD | Streaming P4-to-SD | Time saved | Streaming rate |
+|---|---:|---:|---:|---:|
+| 2,810,000 bytes | 82.969 s | 61.778 s | 25.5% | 45.5 kB/s |
+| 1,100,000 bytes | 33.967 s | 25.343 s | 25.4% | 43.4 kB/s |
+
+The current host elapsed times were 67.836 s and 28.178 s respectively.
+The 1.10 MB acknowledged host time was 36.465 s. Use P4 timing for the
+2.81 MB comparison because its original host completion time was not captured.
+
+Host tests covered exact output, acknowledged fallback, a lost data block,
+and a filesystem write failure reported at FINISH without activation. The
+resident harness exercised registration bounds, a partial/misordered fragment,
+two occupied slots, pause/resume and reset revocation. The physical run used
+terminal metadata and did not compare files offboard. The historical USB
+logic analyzer did not enumerate, so no electrical RTS trace was captured
+for this run.
+
+MOS responded after the listener exited. The streaming candidate remains
+installed and Extender retains Olimex custody for Smith's review. Evidence
+is in `agents/remote012/hardware-stream-r01/` and the static accounting in
+`agents/remote012/stream-stack/`.
