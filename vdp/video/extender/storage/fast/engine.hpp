@@ -61,12 +61,13 @@ inline bool valid(const Plan &p) {
 class Engine {
   Link &link_;
   std::uint32_t session_, sequence_ = 0;
-  std::array<std::uint8_t, SD_MAX_RECORD> request_{}, reply_{};
+  std::array<std::uint8_t, SD_MAX_RECORD> reply_{};
+  std::array<std::uint8_t, SD_UART_WRITE_MAX> request_{};
   unsigned replySize_ = 0;
   Progress p_{};
   bool fail(unsigned e) { p_.error = e; link_.progress(p_); return false; }
   bool rpc(unsigned op, const std::uint8_t *data = nullptr, unsigned size = 0) {
-    if (size > SD_MAX_PAYLOAD || sequence_ == UINT32_MAX) return fail(Protocol);
+    if (size > (op == SD_WRITE ? SD_UART_BLOCK+8 : SD_MAX_PAYLOAD) || sequence_ == UINT32_MAX) return fail(Protocol);
     sd_header_mode(request_.data(), SD_REQUEST, session_, ++sequence_, op, 0, size, 1);
     if (size) std::memcpy(request_.data()+SD_HEADER, data, size);
     sd_seal(request_.data()); // major2 zeros reserved fields; no CRC work
@@ -98,7 +99,8 @@ public:
         sd_u16(reply_.data()+24) != 212 || (sd_u16(reply_.data()+26)&95) != 95) {
       fail(Protocol); return p_;
     }
-    std::array<std::uint8_t, SD_MAX_PAYLOAD> args{};
+    const bool blockUpload = sd_u16(reply_.data()+26) & SD_CAP_UART_BLOCK;
+    std::array<std::uint8_t, SD_UART_BLOCK+8> args{};
     auto path = [&](unsigned at) {
       args[at] = plan.path.size();
       std::memcpy(args.data()+at+1, plan.path.data(), plan.path.size());
@@ -122,7 +124,7 @@ public:
         p_.bytes=plan.size;link_.progress(p_);
       }
       while (!parallel && p_.bytes < p_.size) {
-        auto n = std::min<std::uint32_t>(212, p_.size-p_.bytes);
+        auto n = std::min<std::uint32_t>(blockUpload ? SD_UART_BLOCK : 212, p_.size-p_.bytes);
         sd_put32(args.data(), plan.id); sd_put32(args.data()+4, p_.bytes);
         if (std::fread(args.data()+8, 1, n, spool) != n) { fail(Local); return p_; }
         if (!rpc(SD_WRITE, args.data(), n+8)) return p_;

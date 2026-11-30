@@ -697,7 +697,7 @@ void runConsole(VDUStreamProcessor *processor) {
     // task touches the UART queue; HTTP callbacks never send bytes themselves.
     if(!used && !discard && console_keys.empty() &&
        !s.count && !transmitting && !console_admit_pending) {
-      uint8_t record[SD_MAX_RECORD];
+      uint8_t record[SD_UART_WRITE_MAX];
       unsigned n=agon::extender::storage::sdTake(record,now);
       if(n) {
 #if AGON_EXTENDER_ADMISSION_PROBE
@@ -705,7 +705,18 @@ void runConsole(VDUStreamProcessor *processor) {
         portENTER_CRITICAL(&sd_mutex);auto inject=admission_probe.race;admission_probe.race=0;portEXIT_CRITICAL(&sd_mutex);
         if(inject) {const uint8_t key[]={0x81,4,'x',0,0,1};s.write(key,sizeof(key));}
 #endif
-        s.write(0x8D);s.write(uint8_t(n));s.write(record,n);
+        if(n<=SD_MAX_RECORD) {
+          s.write(0x8D);s.write(uint8_t(n));s.write(record,n);
+        } else {
+          // One logical request. Only the reassembled WRITE receives a reply.
+          unsigned index=0;
+          for(unsigned at=0;at<n;++index) {
+            auto bytes=std::min<unsigned>(SD_UART_FRAGMENT_DATA,n-at);
+            const uint8_t header[]={0x8D,uint8_t(bytes+2),SD_UART_FRAGMENT,uint8_t(index)};
+            s.write(header,sizeof(header));s.write(record+at,bytes);
+            at+=bytes;
+          }
+        }
       }
     }
 #endif

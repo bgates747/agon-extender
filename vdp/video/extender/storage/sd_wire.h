@@ -10,6 +10,11 @@
 #define SD_HEADER 20
 #define SD_MAX_RECORD 240
 #define SD_MAX_PAYLOAD 220
+#define SD_UART_BLOCK 512
+#define SD_UART_WRITE_MAX (SD_HEADER + 8 + SD_UART_BLOCK)
+#define SD_UART_FRAGMENT 0xfe
+#define SD_UART_FRAGMENT_DATA (SD_MAX_RECORD - 2)
+#define SD_CAP_UART_BLOCK 0x400
 #define SD_REQUEST 1
 #define SD_RESPONSE 2
 #define SD_PRESENCE 3
@@ -51,16 +56,21 @@ static inline void sd_seal(uint8_t *p) {
     c=sd_crc_update(c,p+SD_HEADER,sd_u16(p+14));
     sd_put32(p+16,c^UINT32_C(0xffffffff));
 }
-static inline int sd_valid(const uint8_t *p,size_t n) {
+static inline int sd_valid_uart_request(const uint8_t *p,size_t n) {
     uint32_t c;
-    if(n<SD_HEADER || n>SD_MAX_RECORD || p[0]!='S' || p[1]!='D' ||
+    if(n<SD_HEADER || n>SD_UART_WRITE_MAX || p[0]!='S' || p[1]!='D' ||
         (p[2]!=SD_CHECKED_VERSION && p[2]!=SD_FAST_VERSION) ||
         p[3]<SD_REQUEST || p[3]>SD_PRESENCE || sd_u16(p+14)!=n-SD_HEADER ||
         sd_u32(p+4)==0) return 0;
+    if(n>SD_MAX_RECORD && (p[2]!=SD_FAST_VERSION || p[3]!=SD_REQUEST ||
+                          p[12]!=SD_WRITE)) return 0;
     if(p[2]==SD_FAST_VERSION) return sd_u32(p+16)==0;
     c=sd_crc_update(UINT32_C(0xffffffff),p,16);
     c=sd_crc_update(c,p+SD_HEADER,n-SD_HEADER)^UINT32_C(0xffffffff);
     return sd_u32(p+16)==c;
+}
+static inline int sd_valid(const uint8_t *p,size_t n) {
+    return n<=SD_MAX_RECORD && sd_valid_uart_request(p,n);
 }
 static inline void sd_header(uint8_t *p,uint8_t kind,uint32_t session,
                              uint32_t sequence,uint8_t op,uint8_t status,uint16_t n) {

@@ -46,7 +46,7 @@ class SdService {
                       unsigned &out_length,std::uint32_t now) {
     out_length=0;
     if(n>=SD_HEADER && online(now) && data[2]!=protocol_)return 400;
-    if(!sd_valid(data,n) || data[3]!=SD_REQUEST || data[13] || !sd_u32(data+8))return 400;
+    if((n>SD_MAX_RECORD && !owner_) || !sd_valid_uart_request(data,n) || data[3]!=SD_REQUEST || data[13] || !sd_u32(data+8))return 400;
     if(request_length_ && sd_u32(data+4)==sd_u32(request_+4) &&
        sd_u32(data+8)==sd_u32(request_+8)) {
       if(n!=request_length_ || std::memcmp(data,request_,n))return 409;
@@ -105,7 +105,7 @@ class SdService {
     return true;
   }
  private:
-  std::uint8_t request_[SD_MAX_RECORD]{},response_[SD_MAX_RECORD]{};
+  std::uint8_t request_[SD_UART_WRITE_MAX]{},response_[SD_MAX_RECORD]{};
   unsigned request_length_{},response_length_{};
   std::uint32_t boot_{},seen_{},sent_at_{};
   bool admitted_{},pending_{},sent_{},bulkHeld_{};
