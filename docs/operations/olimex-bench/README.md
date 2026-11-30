@@ -146,9 +146,9 @@ the installed firmware.
 
 ### Production restore images
 
-Use the Olimex **Extender v0.3.0** runtime and the **VDPlet v0.1.4-alpha**
+Use the Olimex **Extender v0.4.0** runtime and the **VDPlet v0.1.4-alpha**
 mainboard companion. The Extender
-[SHA256SUMS](../../../dist/production/olimex-parlio-v0.3.0/runtime/SHA256SUMS)
+[SHA256SUMS](../../../dist/production/olimex-uart-v0.4.0/runtime/SHA256SUMS)
 identifies its local files. The
 [VDPlet release checksums](../../../dist/bench-standards/vdplet-v0.1.4-alpha-async-r1/SHA256SUMS)
 and [Olimex write checksums](../../../dist/bench-standards/vdplet-v0.1.4-alpha-async-r1/OLIMEX-WRITE-SHA256SUMS)
@@ -157,13 +157,15 @@ packet pins each changed processor’s restore image.
 
 | Target | Production file | Bytes | SHA-256 | Use |
 | --- | --- | ---: | --- | --- |
-| Extender ESP32-P4, Extender VDP | [p4/app0-write.bin](../../../dist/production/olimex-parlio-v0.3.0/runtime/p4/app0-write.bin) | 1,769,472 | `10d4b60a67888c2363e79ad29adbfd68d58a8638fd9013af413973655cb33ae4` | Extender's padded app0 write image at `0x20000`. Use it for a job with the matching `0x1B0000` write extent. |
-| Olimex eZ80, EMOS | [emos/ROM.bin](../../../dist/production/olimex-parlio-v0.3.0/runtime/emos/ROM.bin) | 131,072 | `9b90b5d94ec6888d85ef1fa1acf23a82b2e0eb1f179b75f549863fbd72343673` | Extender's complete MOS ROM for the `restore-emos` phase. |
+| Extender ESP32-P4, Extender VDP | [p4/app0-write.bin](../../../dist/production/olimex-uart-v0.4.0/runtime/p4/app0-write.bin) | 1,769,472 | `bdb36649b715d8440f88dff3866e59411af9447d63127995275ab60b25bddd8f` | Extender's padded app0 write image at `0x20000`. Use it for a job with the matching `0x1B0000` write extent. |
+| Olimex eZ80, EMOS | [emos/ROM.bin](../../../dist/production/olimex-uart-v0.4.0/runtime/emos/ROM.bin) | 131,072 | `2b25df28b964535027dee018f51ef1205ce7c5905c739b85944be3367dced8f4` | Extender's complete MOS ROM for the `restore-emos` phase. |
 | Mainboard ESP32, VDPlet | [vdp-vdplet-0.1.4-alpha.bin](../../../dist/bench-standards/vdplet-v0.1.4-alpha-async-r1/vdp-vdplet-0.1.4-alpha.bin) | 1,117,392 | `1698d5ce5ddb441279feb07198753ce99b242552c0d1245c71a00f67336422b2` | Raw VDPlet app for FLASH v1.9. Bind the actual production OTA slot at checkout. |
-| Mainboard SD listener | [sdserve.bin](../../../dist/production/olimex-sdserve-v0.4.0-b2026-11-29-21-27-08Z/sdserve.bin) | 26,996 | `f80f4b83e477c1b6d7fc0aaed44676822bdf0c3ef19549f3a117fbf26214fe88` | Extender's file for `/emos/sdserve.bin` on the SD card. |
+| Mainboard SD listener | [sdserve.bin](../../../dist/production/olimex-uart-v0.4.0/runtime/sd/emos/sdserve.bin) | 26,789 | `2743b127ec8bf8b4de26037e23807631bd6e794ad56dc065a5a590b99b6357ea` | Installed at `/emos/sdserve.bin`. |
 
-For a P4 job, bind the raw [p4/agon_extender.bin](../../../dist/production/olimex-parlio-v0.3.0/runtime/p4/agon_extender.bin)
-as `restore_app`. Use [p4/partition-table.bin](../../../dist/production/olimex-parlio-v0.3.0/runtime/p4/partition-table.bin)
+Restore EMOS from the verified on-card file `/extender/recovery/emos/emos-v0.4.0.bin` with standard `FLASH mos`. Its FLASH CRC32 is `981EBDB0`. Reuse the commissioning receipt in [SD firmware inventory](../../../production/olimex-sd-firmware.json). For P4-staged UART uploads, run `EMOS sdserve --fast /` and use the current staged client with `--require-uart`.
+
+For a P4 job, bind the raw [p4/agon_extender.bin](../../../dist/production/olimex-uart-v0.4.0/runtime/p4/agon_extender.bin)
+as `restore_app`. Use [p4/partition-table.bin](../../../dist/production/olimex-uart-v0.4.0/runtime/p4/partition-table.bin)
 only to verify the layout. For a mainboard job, bind the raw
 [vdp-vdplet-0.1.4-alpha.bin](../../../dist/bench-standards/vdplet-v0.1.4-alpha-async-r1/vdp-vdplet-0.1.4-alpha.bin)
 as `restore_app` and use the

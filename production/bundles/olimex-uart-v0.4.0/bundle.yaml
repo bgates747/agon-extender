@@ -1,0 +1,32 @@
+{
+  "version": "v0.4.0",
+  "status": "released",
+  "source_commits": {
+    "emos": "3ab6d7fb37bccbe4efe966b10312e7bc4b1ca08f",
+    "listener": "831257ea933a3e8f324c9f488eaaf0c7088ba675",
+    "p4": "a93f516976fbe275670362b51f680ca201d10095"
+  },
+  "staged_client_commit": "c678a6bb74a7a14e89ee6ce79a418e7265a65f56",
+  "archives": {
+    "runtime.tar.gz": "61fa0b02dbac02773a4d941a16566e8a47fbaa186632c0d0a0f1c564b17e662b",
+    "source.tar.gz": "cbb7622d0d271e0999f04d274ec9c5422e3b0b42b14613d0ad653d931e42cc3a"
+  },
+  "runtime": {
+    "NOTICES.md": "7d270a75a09d5918464e182a49feafe8cbd9ea73596d447d9340bfe066335990",
+    "SHA256SUMS": "c0d6940f52189e0be36ad867568b0c2d1e6d17d118d2dbb3be694120755d57d1",
+    "emos/ROM.bin": "2b25df28b964535027dee018f51ef1205ce7c5905c739b85944be3367dced8f4",
+    "p4/agon_extender.bin": "9d3236e7a606a03f2ed757bad4e0533f1c2dfc1109b3525c777c39a6db61b02e",
+    "p4/app0-write.bin": "bdb36649b715d8440f88dff3866e59411af9447d63127995275ab60b25bddd8f",
+    "p4/partition-table.bin": "e29396a4f5ecc129c0e275d2df19d69adb5ee33389e3d5659e9a50932ac6864a",
+    "rollback/emos/ROM.bin": "9b90b5d94ec6888d85ef1fa1acf23a82b2e0eb1f179b75f549863fbd72343673",
+    "rollback/p4/agon_extender.bin": "539dc7176f079bc6c298c48352b7e94c54db654fb6fdbb9c42897370fb19834b",
+    "rollback/p4/app0-write.bin": "10d4b60a67888c2363e79ad29adbfd68d58a8638fd9013af413973655cb33ae4",
+    "rollback/p4/partition-table.bin": "e29396a4f5ecc129c0e275d2df19d69adb5ee33389e3d5659e9a50932ac6864a",
+    "rollback/sd/emos/sdserve.bin": "f80f4b83e477c1b6d7fc0aaed44676822bdf0c3ef19549f3a117fbf26214fe88",
+    "scripts/sdcard.py": "afed6de1bce1463b8d2afea6a5a55ee1dbdc14deae6cdcb8530eba5fdfd2d75d",
+    "scripts/sdcard_staged.py": "57ee8d28b6cc3a802a7c792d03953bdd3f9ebedeabf7297c0afc8dc100c8c772",
+    "sd/emos/sdserve.bin": "2743b127ec8bf8b4de26037e23807631bd6e794ad56dc065a5a590b99b6357ea"
+  },
+  "qualification": "docs/tasks/REMOTE-012.md",
+  "rollback": "runtime/rollback"
+}

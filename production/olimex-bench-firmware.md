@@ -16,7 +16,7 @@ The [operator procedure](../docs/operations/olimex-bench/README.md) lists the cu
    before the next ordinary slot opens.
 
 The [current release](current.yaml) selects the qualified Olimex bundle and
-the current mainboard companion. The [bundle manifest](bundles/olimex-parlio-v0.3.0/bundle.yaml)
+the current mainboard companion. The [bundle manifest](bundles/olimex-uart-v0.4.0/bundle.yaml)
 records the original qualification and immutable artifacts. The
 [mainboard companion manifest](companions/olimex-mainboard-vdplet-v0.1.4-alpha.yaml)
 records the mainboard application update, its physical smoke and the
@@ -49,22 +49,6 @@ For interrupted initial deployment, recover an existing verification receipt
 if available. If the upload finished and the file is still unrecorded, document
 that reason and use `--verify-existing SD_PATH` to complete that file's
 initial verification.
-
-For ordinary VDP FLASH, a retained SD receipt establishes the identity of the
-resident file and FLASH's CRC checks its contents before confirmation. After
-the write, the USB programmer reads small layout and selector records and the
-ESP32 returns a digest of the written range. This establishes the installed
-image separately from the SD file proof. The [bench procedure](../docs/operations/olimex-bench/README.md)
-describes how to record the digest, selected slot and subsequent MOS witness.
-
-## Reuse resident SD tools
-
-The same current-card record holds the commissioned identities for
-`/emos/sdserve.bin` and `/mos/flash.bin`. Routine jobs preserve both files.
-The runner checks their type and size and records the earlier verification
-it relied on. After card replacement, file changes, or evidence of corruption,
-verify the affected tool against the pinned artifact once and publish its new
-receipt before using it again.
 
 Use the commissioned checkout, local bench config and its SHA-256, operator
 chat ID, live scheduler-state path and a fresh output directory. Run the same

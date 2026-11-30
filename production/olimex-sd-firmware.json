@@ -17,16 +17,24 @@
       "verified_on": "2026-11-27",
       "evidence_run": "card-cache-r01",
       "receipt_sha256": "cb267e5d4c053cc72514d9fac13754b4094da9818923c05a6d40fba34a272eba"
+    },
+    "/extender/recovery/emos/emos-v0.4.0.bin": {
+      "bytes": 131072,
+      "sha256": "2b25df28b964535027dee018f51ef1205ce7c5905c739b85944be3367dced8f4",
+      "method": "uart-readback-byte-compare",
+      "verified_on": "2026-11-29",
+      "evidence_run": "REMOTE-012 production-v040-continuation",
+      "receipt_sha256": "19bcea71d5f0009c8f08d453d698f14aad42de8fb305a5205a33df3535d6cb5a"
     }
   },
   "tools": {
     "/emos/sdserve.bin": {
-      "bytes": 26996,
-      "sha256": "f80f4b83e477c1b6d7fc0aaed44676822bdf0c3ef19549f3a117fbf26214fe88",
+      "bytes": 26789,
+      "sha256": "2743b127ec8bf8b4de26037e23807631bd6e794ad56dc065a5a590b99b6357ea",
       "method": "uart-readback-byte-compare",
       "verified_on": "2026-11-29",
-      "evidence_run": "REMOTE-010 anchor-r01",
-      "receipt_sha256": "b3ab1bee39a5f8ebf9064e9dad5176555c08ed2e83439865977d6307de0fb196"
+      "evidence_run": "REMOTE-012 production-v040-continuation",
+      "receipt_sha256": "af0c7215394f7f834befa0f4120ab063ad3cb32e5a6c039b2e6e6cca7ec2d76e"
     },
     "/mos/flash.bin": {
       "bytes": 15624,
