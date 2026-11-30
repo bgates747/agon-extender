@@ -88,3 +88,81 @@ ordinary console profile. The local output is under
 `agents/remote012/p4-block-native/`, marked `UNVERSIONED-DO-NOT-DEPLOY`.
 It proves the console code compiles for P4-PC. Commissioning still needs
 a named P4 candidate with the production options and a matched Olimex run.
+
+### Olimex block-exchange results
+
+Both uploads activated with exact byte counts and zero P4 transfer errors.
+The original host client rejected the completed 2.81 MB job because it
+assumed 212-byte WRITE records. The fixed client records the listener's
+negotiated upload size in the job journal. The continuation recovered the
+original terminal P4 status, verified the SD file size, and released the
+completed spool without resending the file. It then ran the previously
+unrun 1.10 MB upload.
+
+| Payload | Production P4 mainboard time | 512-byte P4 mainboard time | Time saved | Records, production → candidate |
+|---|---:|---:|---:|---:|
+| 2,810,000 bytes | 112.892 s | 82.969 s | 26.5% | 13,259 → 5,493 |
+| 1,100,000 bytes | 45.570 s | 33.967 s | 25.5% | 5,193 → 2,153 |
+
+The 2.81 MB candidate host wall time was not captured at completion.
+The P4 timing survives in its original terminal status and excludes the
+wait before recovery. The 1.10 MB host time was 36.465 s against 50.565 s
+for production. Hardware verification used completion metadata and SD
+file size for the recovered job. There was no offboard byte comparison.
+
+The foreground listener exited and MOS responded. The candidate P4,
+Eirene and listener remain selected under Extender custody for Smith's
+review. Evidence is under `agents/remote012/hardware-block-r01/` and
+`agents/remote012/hardware-block-r01-continuation/`. The tested runner fix
+is `c678a6bb` on the isolated staging-client branch.
+
+## Frozen RTS/CTS streaming follow-up
+
+Smith approved implementation, offline ROM and stack checks, and Olimex
+qualification after those checks pass. The hardware run must use the two
+MOSlet-owned slots and preserve the acknowledged 512-byte fallback.
+
+- [ ] **REMOTE-012-008 — Bind two receive slots in the foreground MOSlet.**
+  Reuse the listener's existing 540-byte receive area as the first slot and
+  add one 540-byte slot in the same MOSlet. Each holds 512 file bytes and the
+  28-byte logical WRITE header. Keep the replay cache separate. EMOS validates
+  that both ranges lie wholly inside the executing listener's MOSlet memory
+  and are disjoint. EMOS assembles directly into an available slot, publishes
+  it only when complete, and passes its index to sdserve. The listener returns
+  the slot only after its filesystem write ends. Keep the ordinary 240-byte
+  EMOS mailbox for legacy traffic. Clear slot registration under the UART
+  lock on listener exit, fault, owner change or reset before the slot can be
+  reused. Check peak MOSlet stack and ROM fit. The current linked MOSlet would
+  have 761 bytes above static storage after adding the slot, before new
+  bookkeeping. The named Eirene candidate has 337 bytes of free ROM.
+- [ ] **REMOTE-012-009 — Stream over existing UART1 RTS/CTS.** Negotiate an
+  explicit streaming capability before opening the file. The P4 console
+  owner sends consecutive WRITE blocks at the current baud, with no
+  per-block success response. EMOS backpressures P4 TX via its existing RTS
+  connection to P4 CTS. Establish from the eZ80 driver and P4 transmitter
+  how many bytes can still arrive after RTS stops the sender. Stop early
+  enough to absorb those bytes in available slot space and the receive
+  path, including when the stop falls inside a fragment. Resume only when
+  sufficient space is available. If the current RTS owner can't guarantee
+  this bound, report the concrete gap before choosing another design.
+  Keep outbound error replies possible while inbound data is paused.
+- [ ] **REMOTE-012-010 — Preserve completion and error semantics.** Keep
+  BEGIN confirmation. Validate transfer identity, order, offset and size on
+  every block with the existing checksum-free framing. Drain both slots
+  before FINISH succeeds. The terminal result confirms the exact count
+  after the last write, sync and close. Keep ACTIVATE as a separate step.
+  On the first malformed block, lost ownership or filesystem failure,
+  fence further writes and report the failed or last written offset. Retain
+  the unactivated stage for existing recovery. A missing terminal response
+  must not trigger automatic resend or activation. Use the existing
+  acknowledged path when either peer lacks the streaming capability.
+- [ ] **REMOTE-012-011 — Qualify offline and on Olimex.** Verify slot
+  handover, delayed SD writes, bytes in flight at each fragment boundary,
+  bad sequence, early FINISH, cancellation, lost terminal response, and
+  reset or listener exit with occupied slots. Check linked ROM and memory
+  high-water marks. On Olimex compare the current acknowledged 512-byte path
+  with streaming using the same 1.10 MB and 2.81 MB payloads and matched
+  firmware options. Record P4-to-SD and host elapsed times, bytes, terminal
+  status, and an UART1 capture that shows RTS pauses and sent bytes.
+  Verify exact file content offboard if the card is available. Leave
+  production promotion for review.
