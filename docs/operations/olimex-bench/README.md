@@ -22,6 +22,10 @@ required checksum is unavailable, stop and report the blocker.
 If FLASH cannot perform the required change, follow the bench stop procedure.
 
 For a new or adapted fixture, start with [Prepare an Olimex test job](AUTHORING.md).
+For repeat runs, report locations and collection-only recovery, see
+[Fixture report lifecycle](REPORT-LIFECYCLE.md). The two-run Nurples pilot
+used one staged executable and replaced the validated host report on its
+second invocation.
 
 The scheduler
 manages the FIFO and wakes each operator when their slot opens. The operator
@@ -130,13 +134,9 @@ Existing tool reviews apply to individual tool actions.
 
 Wait for the scheduler's slot-open message before accessing the hardware.
 Check that the CLI and the resources needed for this job are ready. Rely on
-the previous check-in when it establishes the production firmware baseline.
-When the installed firmware is ambiguous, Smith gives the current operator
-standing authorization to verify the affected components and, if needed,
-install and verify the firmware required by the authorized job. No additional
-confirmation from Smith is required. When the required firmware is already
-established, proceed directly to staging. The operator continues as sole
-operator through check-in. For the commissioned Pi5 setup, use the
+the previous check-in for the production firmware baseline. Smith grants the current operator standing authority to identify an ambiguous installation when the authorized job depends on reusing it, and to install and verify the firmware required for the job. Routine checkout
+requires zero firmware reads, backups, or flashes. The operator continues as
+sole operator through check-in. For the commissioned Pi5 setup, use the
 phase commands below.
 
 ## 3. Prepare firmware and load fixtures
@@ -163,7 +163,7 @@ packet pins each changed processor’s restore image.
 | --- | --- | ---: | --- | --- |
 | Extender ESP32-P4, Extender VDP | [p4/app0-write.bin](../../../dist/production/olimex-uart-v0.4.0/runtime/p4/app0-write.bin) | 1,769,472 | `bdb36649b715d8440f88dff3866e59411af9447d63127995275ab60b25bddd8f` | Extender's padded app0 write image at `0x20000`. Use it for a job with the matching `0x1B0000` write extent. |
 | Olimex eZ80, EMOS | [emos/ROM.bin](../../../dist/production/olimex-uart-v0.4.0/runtime/emos/ROM.bin) | 131,072 | `2b25df28b964535027dee018f51ef1205ce7c5905c739b85944be3367dced8f4` | Extender's complete MOS ROM for the `restore-emos` phase. |
-| Mainboard ESP32, VDPlet | [vdp-vdplet-0.1.4-alpha.bin](../../../dist/bench-standards/vdplet-v0.1.4-alpha-async-r1/vdp-vdplet-0.1.4-alpha.bin) | 1,117,392 | `1698d5ce5ddb441279feb07198753ce99b242552c0d1245c71a00f67336422b2` | Raw VDPlet app for FLASH v1.9. Bind the actual production OTA slot at checkout. |
+| Mainboard ESP32, VDPlet | [vdp-vdplet-0.1.4-alpha.bin](../../../dist/bench-standards/vdplet-v0.1.4-alpha-async-r1/vdp-vdplet-0.1.4-alpha.bin) | 1,117,392 | `1698d5ce5ddb441279feb07198753ce99b242552c0d1245c71a00f67336422b2` | Raw VDPlet app for FLASH v1.9. FLASH selects the destination OTA slot. Record the verified slot after writing. |
 | Mainboard SD listener | [sdserve.bin](../../../dist/production/olimex-uart-v0.4.0/runtime/sd/emos/sdserve.bin) | 26,789 | `2743b127ec8bf8b4de26037e23807631bd6e794ad56dc065a5a590b99b6357ea` | Installed at `/emos/sdserve.bin`. |
 
 Restore EMOS from the verified on-card file `/extender/recovery/emos/emos-v0.4.0.bin` with standard `FLASH mos`. Its FLASH CRC32 is `981EBDB0`. Reuse the commissioning receipt in [SD firmware inventory](../../../production/olimex-sd-firmware.json). For P4-staged UART uploads, run `EMOS sdserve --fast /` and use the current staged client with `--require-uart`.
@@ -174,9 +174,8 @@ only to verify the layout. For a mainboard job, bind the raw
 [vdp-vdplet-0.1.4-alpha.bin](../../../dist/bench-standards/vdplet-v0.1.4-alpha-async-r1/vdp-vdplet-0.1.4-alpha.bin)
 as `restore_app` and use the
 [mainboard partition table](../../../dist/bench-standards/vdplet-v0.1.4-alpha-async-r1/partitions.bin)
-to verify the layout. Bind the current production slot as `restore_slot` and
-the other slot as `candidate_slot`. The promotion verified production on app0.
-Use the actual selected slot from the current handoff for each job.
+to verify the layout. Omit both slot fields to accept the actual verified OTA
+destination. Supply explicit slots only when the experiment requires them.
 The [restore archive](../../../dist/bench-standards/vdplet-v0.1.4-alpha-async-r1/olimex-mainboard-restore.tar.gz)
 contains the raw app, the historical padded form and the previous v0.1.3-alpha
 baseline under `rollback/`. FLASH takes the unpadded application.
@@ -186,16 +185,21 @@ baseline under `rollback/`. FLASH takes the unpadded application.
 The Agon SD card keeps the two raw applications below. Each was verified once
 by a full byte comparison when deployed. The runner checks the
 [current SD firmware receipts](../../../production/olimex-sd-firmware.json)
-and the matching file's directory metadata before staging. Routine jobs reuse
-these files. Repeat a full SD readback only for a specific, documented reason,
-such as replacing the card, a missing file, or an unexpected CRC.
+and the matching file's directory metadata before staging. Reuse either file
+as the candidate or the restore when its pin matches. The same record binds
+the previously verified `/emos/sdserve.bin` and `/mos/flash.bin`. The Pi
+checks their type and size with `STAT` during routine operation. Reconcile
+the affected receipt when replacing the card, changing a tool or image, or
+investigating evidence of corruption. A `STAT` receipt records file metadata
+and the prior verification, with no new hash of the resident file.
 
 For candidate installation and restore, FLASH v1.9 calculates the file CRC
 on the Agon. The runner compares the displayed value before confirming.
 That CRC verifies a test image's transfer to SD. A bench firmware test can
 return metadata about the file and must never send the whole test image back
 for transfer verification. After FLASH writes a new image, verify the selected
-app bytes and MOS as usual. Stop if the SD copy is missing or its CRC differs.
+app with the programmer digest below and prove MOS. Stop if the SD copy is
+missing or its CRC differs.
 
 | Role | Agon SD path | FLASH v1.9 input CRC |
 | --- | --- | --- |
@@ -220,14 +224,18 @@ Omit `transfer` or set it to `"uart"`. The Pi starts
 `EMOS sdserve --fast /` for staging and collection. The Pi exchanges whole
 files with P4 over HTTP. P4 transfers their payloads to and from EMOS over
 UART, and EMOS accesses the mainboard SD card. The runner records the
-carrier on each completed file transfer and exits the listener after each
+carrier on each completed file transfer. The Agon listener displays batch and current-file progress below its banner. The runner exits the listener after each
 successful phase. Use a fresh SD path for each payload and result.
 
 For ordinary fixture file transfers, use the existing UART protocol with
 no supplemental payload checksums or verification reads. Local input
 hashes identify the files before the job, and the fixture's result checks
-determine the test outcome. For test firmware, use FLASH's on-card CRC to
-verify the file transfer. Verify firmware writes independently. If a
+determine the test outcome. Send only new inputs and retrieve only the named
+original reports needed to score the run. Use the offboard or deferred-result
+route for a large transfer when appropriate. At staging and before FLASH,
+the Pi reads the small startup file with a one-record limit and matches it
+to the commissioned hash. For test
+firmware, use FLASH's on-card CRC to verify the file transfer. If a
 required capability is missing or a transfer or test fails, follow the
 [stop rule](#stop-on-an-unexpected-problem).
 Arrange a separate, explicit compatibility method in the job packet if
@@ -328,10 +336,14 @@ for either a direct phase launch or a Pi service launch. The offline
 
 | Phase | Operator effect |
 | --- | --- |
-| `stage` | Creates job directories and stages fixture and candidate files through P4 over UART by default. For mainboard FLASH jobs it checks the published standard or rollback SD copy before staging. EMOS jobs stage their install and restore files. Exits the foreground listener. |
+| `stage` | Creates job directories and stages fixture and new firmware files through P4 over UART. For mainboard FLASH jobs it reuses any matching verified standard or rollback SD copy. EMOS jobs stage a custom ROM and reuse the matching commissioned SD copy for production. Exits the foreground listener. |
 | `install-mainboard`, `install-p4`, `install-emos` | Run only phases printed by preflight. Write the approved image after confirming its target. Verify the installed bytes using the method below. Bring the component back to a verified CLI. |
 | `run` | For a job with an operator-started Legacy fixture, witness the CLI, issue one `LOAD` and one `RUN`, then collect the specified result. Each physical phase produces a durable process receipt. |
 | `run-ID` | For a named arm, witness its working directory, issue one `LOAD` and one invocation, and keep the same UART reader open through any configured terminator. Follow the [authoring guide](AUTHORING.md) for a native-UART job with MOS-managed listener handoff. Collect reports in the arm's evidence directory. |
+| `attempt-run-ID-NN` | Run a named arm again in a fresh evidence directory under the same job root. Reuse joined staging and installation receipts and allocate a new report attempt. |
+| `collect-run-ID-NN` | Resume a named legacy report collection against the original joined run under continuous custody and boot. |
+| `verify-candidate`, `verify-restore` | After authorized recovery of an exhausted compact USB sync failure, verify only the original pending write, restart and witness MOS. The next phase can consume that proof. |
+| `return-production` | Restore the current standard mainboard image from its durable SD copy and complete handback, even if staging stopped. |
 | `enter-cwd` | If the packet requests it for a `stage-only` human-start job, enter the fixture directory from the manifest and verify MOS returns the exact prompt there. The worker closes its reader and joins before Smith loads and runs the fixture. |
 | `preload` | For a human-start fixture, enter its directory, issue one LOAD, observe the returned prompt and close the reader. After the worker joins, give Smith the packet’s RUN command. |
 | `restore-emos`, `restore-p4`, `restore-mainboard` | Restore only the components the job changed. The same component verification and startup checks apply. |
@@ -365,26 +377,32 @@ verify the installed image.
 1. When verified inventory already establishes the unchanged required image
    and slot, reuse that evidence. Skip a new programmer connection, checksum
    and firmware write.
-2. After a write or when the installed image is genuinely uncertain, use
-   a qualified non-USB route if it proves the required image and slot. For
-   example, a qualified runtime verifier can return a fresh target-computed
-   checksum of the exact installed range, the configured slot and the
-   running slot over the Agon and Extender link. The packet must pin the
-   evidence method for both install and restore. A banner, FLASH input CRC
-   or a reference hash by itself is insufficient.
-3. Stock VDP and the current maintained runner have no qualified non-USB
-   replacement for that exact-image proof. When the proof is required,
-   use one bounded read-only USB session. The Pi checks the board identity,
+2. For a packet with a compatible VDPlet receiver and temporary P4 relay,
+   the on-demand FLASH MOSlet can return a fresh target-computed SHA-256
+   of the exact installed range, the configured slot, and the running
+   slot over the Agon and Extender link. The FLASH MOSlet can also collect
+   structured writer status from a compatible running updater. A successful
+   writer status still requires independent installed-image verification.
+   Pin the method for both legs in the packet.
+3. Stock VDP and production VDPlet v0.1.4-alpha use the compact USB
+   checksum when new installed-image proof is required. Use one bounded
+   read-only session. The Pi checks the board identity,
    reads the 4 KiB table sector and 8 KiB selector, and requests the ESP32's
    16-byte MD5 for the exact selected application range. Compare it to the
    pinned local image, restart Agon, and prove MOS responds.
-4. If the selected verification route cannot provide the checksum, or
-   USB ROM sync fails, stop and report which proof was unavailable. Keep
+4. For the compact USB check, the Pi makes at most **three ROM sync attempts
+   total**. A transient sync failure closes the serial handle. Before tries
+   two and three the Pi pulses mainboard RTS and waits for fresh boot admission.
+   The third failed sync ends the phase. A wrong device, slot, table or digest
+   ends it immediately. Each connection attempt has its own receipt. If the
+   selected verification route cannot provide the checksum, report the failure. Keep
    any pending write and existing custody. Do not switch to a full binary
    download or repeat FLASH to obtain verification. Historical full-read
    helpers and launchers are outside the current procedure.
 
-See [mainboard FLASH jobs](AUTHORING.md#mainboard-flash-jobs) for the manifest.
+See [mainboard FLASH jobs](AUTHORING.md#mainboard-flash-jobs) for stock
+manifests and [structured FLASH qualification](AUTHORING.md#structured-flash-qualification)
+for the opt-in MOSlet packet.
 
 | Phase | What the Pi operator does |
 | --- | --- |
@@ -457,12 +475,16 @@ example, when the failed phase was `run-full`, invoke:
 
 Replace `run-full` with the exact failed phase name. The runner verifies the
 joined failure and its predecessors, checks that later phases never started,
-and compares the verified component records with the installed inventory.
+and checks outstanding writes against the components this job owns.
 It restores outstanding candidates in reverse install order and performs
 normal handback. Keep the original failure. Check in only after the recovery
 directory contains both `handback.json` and the parent's `complete.json`.
 The original fixture outcome stands.
 
-If recovery reports an uncertain write, a live worker, different custody,
-or missing records, keep the slot and follow the stop rule. Older runs
+For an authorized mainboard-only return to the current production VDP, use
+`return-production` with the job and a fresh evidence root. The Pi uses the
+commissioned SD recovery copy, verifies the newly selected image and records
+handback. A prior failed install or stage can remain in its original directory.
+If a worker is live, custody differs or the new image fails verification, keep
+the slot and follow the stop rule. Older runs
 that predate `operation-binding.json` require individual reconciliation.

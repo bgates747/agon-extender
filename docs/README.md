@@ -27,6 +27,8 @@ await canonical paired qualification and final closeout.
 ## Bench management
 
 Use the [Olimex bench procedure](operations/olimex-bench/README.md) with the commissioned job binding on Pi5.
+The [fixture report guide](operations/olimex-bench/REPORT-LIFECYCLE.md) covers
+repeat runs, the project's ignored report directory, and collection-only retries.
 
 ## Before operational work
 

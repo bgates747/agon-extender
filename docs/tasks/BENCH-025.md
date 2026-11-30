@@ -5,9 +5,9 @@ The runner should be able to prove which attempt produced a report, recover
 collection without replaying the fixture, and remove an owned SD copy only
 after the Pi has safely recorded it. Smith approved the plan on November 27,
 2026, with the revised D03 cleanup rule below.
-Extender owns the shared design and runner. Nurples owns its pilot fixture
-and the meaning of its timing measurements. The offline candidate is ready
-for review. Pilot execution and SD work remain pending.
+Extender owns the shared design and runner. Nurples owns its pilot fixture.
+The two-run hardware pilot passed on November 30. The commissioned shared
+runner is `a3f1c4f6`. Historical SD backlog review remains open under item 006.
 
 ## Starting evidence
 
@@ -173,7 +173,7 @@ exact reviewed file list. Neither route includes recursive deletion.
   Verify the procedure and failure cases offline, then stop for Smith's
   review before the pilot or shared deployment.
 
-- BENCH-025-005 [ ] Pin the Nurples-owned fixture and run a separately approved
+- BENCH-025-005 [x] Pin the Nurples-owned fixture and run a separately approved
   pilot on a bounded fixture and reused workspace. Verify live argument
   delivery, report save and close, and exact-file cleanup through the
   deployed SD service. Compare fresh attempts with retained
@@ -351,4 +351,63 @@ schedule zero payload bytes. Stop for review before implementation.
 
 ## Implementation freeze
 
-Smith approved items 007–012 for implementation and offline testing. Physical qualification and shared deployment await review.
+Smith approved items 007–012 for implementation and offline testing. The
+qualification and subsequent promotion are recorded below.
+
+## Nurples pilot packet — November 30
+
+Preparation for BENCH-025-005 passed offline. Nurples supplied the direct
+Earth City tile fixture and its standalone validator. The exact schema-3
+UART packet at `.build/olimex/deployments/bench025-offline-r01/extender-pilot/job.json`
+in Nurples passed the candidate runner's preflight with the pilot config.
+The planned phases are `stage`, `run-direct` and `handback`.
+
+| Pilot input | Bytes | SHA-256 or Git revision |
+| --- | ---: | --- |
+| Runner | | `2cc394ab0b425fe46adef2b8ee608ea7a335e03e` |
+| Job | | `e2c55dbea8eda9649285021341216e319c498f2676219259789d6e9f5bc9d81b` |
+| NTILE.bin | 8,949 | `9b73155a4a2e8e4d3c98b0502af6aa9a7d755538d832d17a348915aabea3b634` |
+| validate_report.py | 1,839 | `dc78ed5a89708f7f0076b044b6cd621ea2f777a2ec9f62f1eede86e298f365af` |
+
+The packet uses the production v0.4.0 EMOS, P4 and foreground listener
+with mainboard VDPlet v0.1.4-alpha. The Pi checked the release bytes and
+the runner accepted the recorded installed firmware receipts. The packet
+binds the Nurples operator to the scheduler's custody check at execution.
+
+The fixture writes one 73-byte token-bound `TILERPT.BIN` under
+`/test/nurples/bench025/direct`. The host specimen passed the runner and
+owner validator with 128 cells, 79 occupied and a GID sum of 5,238. Changed
+row data, a wrong total, a truncated file and a stale token were each
+rejected. The private receipts are under `agents/bench-025/nurples-pilot-r01/`.
+
+### Physical result
+
+Nurples ran both invocations on production under one reservation with the
+exact packet above. Stage uploaded the 8,949-byte executable once over UART.
+The repeat used the same joined stage with zero fixture upload bytes.
+
+| Invocation | Attempt token | Report collected | End-to-end run phase |
+| --- | --- | ---: | ---: |
+| First | `ea8401fc8d83bd14` | 73 bytes | 17.05 s |
+| Repeat | `0bbc7c267c3ef9c5` | 73 bytes | 16.98 s |
+
+Both invocations passed the pinned validator, reported the expected map
+totals, and confirmed SD save and close. Each collection removed the owned
+SD report. The stable host publication switched to the repeat's token and
+digest and retired the first published payload. The first attempt's receipts
+remain available. The elapsed times include runner setup, invocation,
+collection and cleanup. Staging took 4.28 s and handback took 3.32 s.
+The joined handback confirmed a responsive MOS prompt, an idle transfer
+service and free serial ports. Nurples checked in. The independent receipt
+review is `agents/bench-025/nurples-pilot-r01/physical-review.json`.
+
+The pilot exposed a host path issue. The candidate published under
+`build/olimex/reports/`, which Git lists as untracked in Nurples.
+The promoted runner selects the project's ignored build directory.
+On the exact Nurples packet, the shared checkout selected
+`.build/olimex/reports/`. Incremental packets keep publishing beside their
+project-local receipt. All 195 offline tests passed. The shared checkout
+passed operator readiness and configured preflight. A comparison of 197
+original pilot files and link targets confirmed their preservation.
+See the [operator guide](../operations/olimex-bench/REPORT-LIFECYCLE.md)
+for path selection and recovery.

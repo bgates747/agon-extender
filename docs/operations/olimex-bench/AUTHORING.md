@@ -51,6 +51,10 @@ when reviewing the run.
    Use a fresh SD namespace. For additional files, add an `inputs` array
    under `fixture`, with an `sd_path` and a pinned `source` for each file.
    Obtain the startup and listener hashes from the commissioned bench record.
+   Reuse the resident listener and FLASH identity records for the current
+   card. The runner checks file metadata during normal operation. If either
+   tool was replaced or its identity is uncertain, reconcile the affected
+   tool record before preparing another job.
    For a production-only job, use an empty `firmware` object.
    For a custom job, supply only the changed components:
    - For `emos`, provide `candidate_write` and `restore_write`, each a
@@ -64,8 +68,10 @@ when reviewing the run.
 5. Run the bench runner's offline `preflight` from the checkout root.
    Confirm that it lists the expected phases. Preflight checks the current
    transfer and mainboard FLASH restrictions, local inputs, and phase
-   selection. Preserve the manifest hash with the job. For a job
-   reserved for the Author to invoke, the packet
+   selection. Name each fixture input that needs staging and each original
+   report to retrieve. For a long transfer, use the documented offboard or
+   deferred path if it fits the job. Preserve the manifest hash with the job.
+   For a job reserved for the Author to invoke, the packet
    supplies the exact command and uses the bench guide's staging boundary.
 
 ## Worked example
@@ -103,6 +109,10 @@ returns, it retrieves the result once through P4 over UART and checks the
 expected output.
 
 ## Prepare a paired job with dynamic results
+
+For offline preparation of a pilot that uses reusable SD output paths, see the
+[attempt-bound report contract](REPORT-LIFECYCLE.md). Existing packets continue
+to use the ordinary result flow below.
 
 For a schema 3 job with several arms, replace the single `fixture` object
 with an ordered `fixtures` array. Give each entry a distinct `id` such as
@@ -183,6 +193,13 @@ Pass each repeated `Bench.cli(label)` observation a distinct label such as
 A refused keyboard admission writes the status sample to
 `keyboard-refused-*.json` in the phase directory.
 
+An EMOS job stages the complete 128 KiB ROM. The Pi matches FLASH's on-card
+CRC to the pinned ROM before confirmation. FLASH reads the programmed ROM
+locally and checks that CRC after the write. Require the command-correlated
+result, automatic restart and fresh MOS. For a P4 application job, esptool
+reports the device-computed digest check of the pinned padded extent during
+the write. Retain that result and the separate paired boot witness.
+
 ## Refresh the operator checkout
 
 The [sparse paths](sparse-paths.txt) select these guides, the example,
@@ -232,36 +249,90 @@ For a mainboard-only FLASH job, set these fields under `firmware.mainboard`.
 | `method` | `agon-flash` |
 | `candidate_app`, `restore_app` | Raw ESP32 applications, each with `path`, `bytes` and `sha256` |
 | `partition_table` | Commissioned raw partition table with `path`, `bytes` and `sha256` |
-| `candidate_slot`, `restore_slot` | Distinct integers, 0 and 1, in the required order |
+| `candidate_slot`, `restore_slot` | Omit both (or use two nulls) to verify the actual selected slot. A slot-specific experiment can pin distinct integers 0 and 1. |
 
-Use the normal runner preflight and configuration. Include evidence from
-checkout that the currently selected production app matches `restore_slot`
-and `restore_app`. Use the [current restore pins](README.md#production-restore-images).
+Use the normal preflight and [current restore pins](README.md#production-restore-images).
 Rebind any prepared packet with stale restore pins before staging and rerun
-preflight. Preserve already-frozen execution evidence. An unresolved current
-image blocks the job. Keep both host app pins in the manifest. The runner
+preflight. Preserve already-frozen execution evidence. Keep both host app pins
+in the manifest. The runner
 stages the new app and fixtures and checks the published receipt and file
 metadata of the versioned SD copy for a standard or previous-standard
 restore. Explicit offboard staging keeps the
 paths declared in its evidence. Run `install-mainboard`, the named arms in
 manifest order, `restore-mainboard` and `handback`.
 
-The Pi checks the installed FLASH v1.9 utility over UART. FLASH reads the
-candidate or restore file on the Agon SD card and prints its CRC. The Pi
-compares that small report with the pinned image before sending one `y`.
-The CRC is the verification of a test image's transfer to SD. Never copy the
-whole test image back to the Pi for transfer verification. The Pi requires
-the checksum and reboot messages. After each write it reads the partition table, OTA selector
-and selected application's exact bytes in one bounded USB programmer session
-at 115,200 baud. The Pi closes that session, restarts Agon and proves MOS is
-responsive before publishing the installed identity. The job must explicitly
-cover those independent reads and restarts. Stop and retain custody on the
-first unexpected failure according to the bench procedure.
+For an authorized overwrite, the Pi keeps the previous write journal, confirms
+that its worker joined, and lets FLASH write the incoming image. The rule
+applies to UART and offboard jobs. FLASH reads the SD input and reports its
+CRC before confirmation. The runner verifies the incoming image and selected
+slot afterward. The existing offboard replacement flag remains a compatibility
+spelling for automatic slot discovery.
+
+For a series, configure `report_lease_state` in the local bench config to
+identify the scheduler's current grant. Keep the same operation lock. With
+one verified candidate installed, repeat a named arm with `attempt-run-ID-01`
+and a fresh suffix on each repeat. To change the guest or fixture manifest,
+use a fresh evidence root, the project's existing `incremental_stage` receipt,
+and the same held reservation. Stage the changed inputs. The install phase
+records `reused-install.json` when the board, grant, companions, selected
+slot and installed-image receipt agree. No programmer connection or FLASH
+write occurs on that path. Finish the series with one production restore.
+Use `return-production` to close a mainboard-only series after a failed arm.
+
+For a stock FLASH leg, the Pi uses the commissioned FLASH v1.9 identity and
+checks its SD metadata.
+FLASH reads the candidate or restore file on the Agon SD card and prints its
+CRC. The Pi compares that small report with the pinned image before sending
+one `y`. The CRC verifies the test image's transfer to SD. The Pi requires
+the checksum and reboot messages. After each write the Pi reads the partition
+table and OTA selector at 115,200 baud, then asks the ESP32 for the MD5 of the
+exact selected application range. The Pi compares that digest with the same
+range of the SHA-256-pinned local image. The verification receipt records the
+target digest and range. For a new handback adapter, validate the receipt with
+`olimex_vdp_ota.require_image`; archived byte-readback receipts stay with their
+original runs. The Pi closes the USB session, restarts Agon and proves MOS is
+responsive before publishing the installed identity. The job covers those
+reads and restarts. Stop and retain custody on the first unexpected failure
+according to the bench procedure.
 
 The UART staging supervisor allows 300 seconds of setup plus 60 seconds per
 file and a transfer allowance at 8,000 B/s, rounded up per file. Treat this
 as a watchdog. Set the Pi service runtime longer than the supervisor's bound
 so it can preserve failure evidence and wake the operator.
+
+### Structured FLASH qualification
+
+For a named automated UART job with a compatible VDPlet receiver, pair the
+on-demand FLASH MOSlet with the temporary P4 status relay. Supply the
+temporary and production P4 pins in `firmware.p4`. Keep production EMOS
+installed by omitting it from `firmware`. Use the retained
+[FLASH proof kit](../../../dist/bench-standards/olimex-flashproof-r01/SHA256SUMS)
+on the Pi and pin the tested 27,641-byte `flashproof.bin` under
+`flashproof.tool` with its `path`, `bytes` and `sha256`.
+
+The tested packet used `flashproof.runtime: ["candidate"]`,
+`flashproof.vdp_status: ["restore"]`, and
+`flashproof.compact_rollback: true`. Run `stage`, `install-p4`,
+`install-mainboard`, the named fixture phases, `restore-mainboard`,
+`restore-p4`, and `handback`. Preflight prints this order. Bind the
+candidate and restore slots only if the experiment requires fixed destinations.
+
+1. The Pi installs the controlled candidate using stock FLASH and checks
+   the running image and slot through the MOSlet and P4 relay after boot.
+2. For rollback, the MOSlet calculates the SD input CRC. The Pi confirms
+   only after matching that CRC and the expected size. The MOSlet requires
+   a tagged updater arm acknowledgement before it sends the firmware.
+   The Pi retains the passive console and waits for a terminal record
+   with the matching attempt ID, zero receiver error, expected slot, and
+   reboot intent. See `restore-mainboard/flash-status-terminal.json`.
+3. The Pi independently verifies the selected production v0.1.4-alpha app
+   with one compact USB checksum, restores production P4 and proves fresh
+   MOS. The production app remains the normal restore target.
+
+The Pi allows 250 seconds from confirmation for arm, transfer, and terminal
+publication. A missing or unsuccessful structured status stops the phase.
+The temporary P4 relay and MOSlet are used only for packets that request them.
+The ordinary bench path continues to use `/mos/flash.bin`.
 
 ### Author-approved offboard SD staging
 
@@ -277,8 +348,7 @@ installed FLASH v1.9 utility pin. The
 operator binds these receipts after Smith confirms the verified card is back
 in the bench.
 
-The standard stage phase admits this proof and the existing verified
-production entry. It sends no files. FLASH and its independent USB
+The standard stage phase admits the offboard file receipt and records the companion identities. It sends no files. FLASH and its independent USB
 verification follow the ordinary sequence. Each arm must print its normal
 completion line and return to a fresh command-correlated MOS prompt. Capture
 those witnesses and retain the reports on card for later authorized physical
@@ -286,6 +356,61 @@ collection. Handback uses a fresh MOS command witness, idle transfer status
 and the strict new production restore receipt. This path never starts a P4
 file listener or falls back to a P4 upload or download.
 
+
+## Reuse fixture inputs across runs
+
+Opt in on a named schema-3 UART job by adding an `incremental_stage`
+object at the top level:
+
+```json
+{
+  "root": "/test/my-project",
+  "card_id": "c39c22f267a6416b8223a12fc8c43f57",
+  "receipt": "/absolute/project/build/olimex/staging-receipt.json"
+}
+```
+
+Choose a project-owned SD directory and generate your own 32-digit hexadecimal
+card ID. Keep the receipt in the project's ignored build tree, at a stable
+path shared by all task silos. Assemble each deployment's generated binaries
+and copied assets in one ignored build directory. The host source paths
+may vary across deployments. The runner compares SD paths, sizes and SHA-256
+values. Give reports fresh paths and leave them out of the managed input set.
+For a stable working directory, move or collect any earlier reports before
+staging the next run.
+
+From the operator checkout, initialize an empty receipt while the intended
+SD card is mounted on the PC. Create the receipt's parent directory first.
+The command writes a small identity file under the project directory:
+
+```sh
+.venv/bin/python scripts/olimex_sd_stage.py init --job JOB.json --mount MOUNT
+```
+
+With that receipt, ordinary `preflight` previews a JSON plan on stderr and
+prints the usual phase list on stdout. The worker confirms the card identity
+and path metadata, then records its exact plan as `incremental-plan.json`
+in stage evidence. For occupied destinations, review the on-card conflict.
+Only a previously receipted regular file can be replaced or removed.
+Existing files can enter the receipt by explicitly importing them. Do not
+remove an old report by adding it to the input inventory.
+
+If the card is edited offboard, import the affected paths on the PC:
+
+```sh
+.venv/bin/python scripts/olimex_sd_stage.py import --job JOB.json --mount MOUNT SD_PATH ...
+```
+
+The PC hashes the listed files in place and removes receipts for listed paths
+that are absent. If an operation is pending and its outcome is uncertain,
+resolve any retained transfer journals under the normal bench disposition
+before importing all of its affected paths. Without an available card, use
+`invalidate --job JOB.json SD_PATH ...` to drop stale reuse claims. An
+existing unreceipted destination must be imported or cleared by its owner
+before a runner can write there. Relevant files include assets with same-size
+changes. Routine stage checks use size and type metadata along with existing
+receipts and the 33-byte card marker. They do not rehash files on the board or
+read back the payloads.
 
 ## Run and observe without a file-service dependency
 
@@ -304,17 +429,29 @@ response. It sends no request to the P4 file-service endpoints. It supplies
 MOS evidence only. Handback separately verifies idle transfer status,
 closed serial handles and any required firmware restoration before check-in.
 
+### Printer mirror during automated RUN
+
+Set `"run_mirror": "off"` on each fixture that requires the VDP printer
+mirror disabled, for example a FRAME timing arm. The runner witnesses MOS,
+changes directory and loads with the mirror enabled, then issues VDU 3
+immediately before RUN. The guest must close its frame session and send VDU 2
+on its common exit path before printing the configured success or failure
+line. The runner captures the exit line and prompt and challenges MOS before
+collecting results. A guest that exits silently will time out. Existing jobs
+that omit this field (or specify `"on"`) retain their mirrored RUN command
+and completion checks. Human starts and listener handoffs own their existing
+mirror lifecycle.
+
 ## Extender deployment inputs shared across tasks
 
 For compatible named schema-3 UART jobs, use the commissioned sibling checkout
-`../olimex-bench` at `75ee0bdd`. Follow its [reuse instructions](../../../../olimex-bench/docs/operations/olimex-bench/AUTHORING.md#reuse-fixture-inputs-across-runs)
+`../olimex-bench` at `a3f1c4f6`. Follow its [reuse instructions](../../../../olimex-bench/docs/operations/olimex-bench/AUTHORING.md#reuse-fixture-inputs-across-runs)
 and run its `scripts/olimex_bench.py` from that checkout. All Extender worktrees
 use the main Extender checkout’s ignored `build/olimex/` directory. Assemble
 each job’s inputs under `deployments/<job>/` and copy the top-level object from
 `build/olimex/incremental-stage.json` into the job manifest. It binds the
 managed SD root `/test/agon-extender` to one receipt under `receipts/` for
-the designated card. Give each run fresh result paths outside the managed
-inputs.
+the designated card. Keep generated report paths outside the managed inputs. Repeated invocations may use the same declared report filenames.
 
 The purpose of incremental staging is to reduce payload bytes sent over
 mainboard UART1. For a repeat run, use the existing SD destination and its
