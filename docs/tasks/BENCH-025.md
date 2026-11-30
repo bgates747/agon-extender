@@ -6,7 +6,8 @@ collection without replaying the fixture, and remove an owned SD copy only
 after the Pi has safely recorded it. Smith approved the plan on November 27,
 2026, with the revised D03 cleanup rule below.
 Extender owns the shared design and runner. Nurples owns its pilot fixture
-and the meaning of its timing measurements.
+and the meaning of its timing measurements. The offline candidate is ready
+for review. Pilot execution and SD work remain pending.
 
 ## Starting evidence
 
@@ -104,9 +105,9 @@ illustrative pilot attempt, the runner could show:
 
 | Arm and attempt | Agon SD | Pi evidence | Status |
 | --- | --- | --- | --- |
-| Direct 003 | `/test/nurples/earth-pose/direct/POSE.BIN` | `<job-evidence>/attempts/003/direct/POSE.BIN` and lifecycle receipt | Saved, collected, validated, cleaned |
-| Sync 004 | `/test/nurples/earth-pose/sync/POSE.BIN` | `<job-evidence>/attempts/004/sync/POSE.BIN` and archived rejection reason | Saved and collected, timing rejected, exact owned SD copy cleaned |
-| Sync 005 | `/test/nurples/earth-pose/sync/POSE.BIN` | `<job-evidence>/attempts/005/sync/collision.json` | Launch blocked. Unidentified SD copy retained pending disposition |
+| Direct 003 | `/test/nurples/earth-pose/direct/POSE.BIN` | `<attempt-003>/run-direct/report-00/POSE.BIN` and lifecycle receipts | Saved, collected, validated, cleaned |
+| Sync 004 | `/test/nurples/earth-pose/sync/POSE.BIN` | `<attempt-004>/run-sync/report-00/POSE.BIN` and archived rejection reason | Saved and collected, timing rejected, exact owned SD copy cleaned |
+| Sync 005 | `/test/nurples/earth-pose/sync/POSE.BIN` | `<attempt-005>/run-sync/report-collision.json` | Launch blocked. Unidentified SD copy retained pending disposition |
 
 ### Compatibility and existing SD backlog
 
@@ -131,13 +132,13 @@ exact reviewed file list. Neither route includes recursive deletion.
 
 ## Proposed deliverables and acceptance
 
-- BENCH-025-001 [ ] Pin the manifest and fixture contract under the accepted
+- BENCH-025-001 [x] Pin the offline manifest and fixture contract under the accepted
   decisions below. Compare the public MOS API and SDK in the selected
   firmware revisions. Record the command transport,
   supported path and size limits, exact deletion primitive, archive durability
   and lease/lock behavior.
 
-- BENCH-025-002 [ ] Add opt-in lifecycle support at the runner's ordinary
+- BENCH-025-002 [x] Add opt-in lifecycle support at the runner's ordinary
   entry points. Cover the supported result sets and failure paths offline.
   Tests must prove that a stale same-size report and case-folded collision
   block dispatch, a reused filename cannot override a token mismatch, a
@@ -146,14 +147,15 @@ exact reviewed file list. Neither route includes recursive deletion.
   rejected report only after durable archival of bytes and reason. Prove
   retention of an unidentified or uncertain report regardless of its size.
 
-- BENCH-025-003 [ ] Qualify the reusable fixture writer on selected EMOS/MOS
-  builds. Verify create collision, short write, failed close, exact recorded
+- BENCH-025-003 [x] Check the reusable fixture writer against selected EMOS/MOS
+  sources, the linked eZ80 example and host fault injection. Verify create
+  collision, short write, failed close, exact recorded
   counts and error codes, and no report-file work inside the timed loop.
   Replay the historical POSE mismatch and an invalid timing trace as
   distinct negative cases. Prove legacy fixtures and ordinary human-start
   flows keep their expected behavior.
 
-- BENCH-025-004 [ ] Exercise recoverable loss of the link before and during
+- BENCH-025-004 [x] Exercise recoverable loss of the link before and during
   retrieval, Pi interruption before archive publication, and interruption
   before and after the delete reaches SD. Include partial multi-output
   collection, reset and a changed path after interrupted cleanup.
@@ -161,8 +163,20 @@ exact reviewed file list. Neither route includes recursive deletion.
   workload to collect a file, and deletion stays blocked until each file
   has a durable archive, verdict and still-confirmed ownership.
 
-- BENCH-025-005 [ ] Run a separately approved Nurples pilot on a bounded
-  fixture and reused workspace. Compare fresh attempts with retained
+- BENCH-025-007 [x] Add a host-only import of PC-copied token-v1 reports
+  from a local directory. Bind the import to the original manifest, joined
+  RUN, attempt ID, witnessed save/close and report lengths. Archive and
+  validate the copied bytes with the original pinned validator. Provide a
+  way to intentionally defer collection before dispatch. Keep failed inputs
+  and separate the workload and report verdicts. The importer never opens a
+  bench service, mounts or writes the card, cleans files, or replays RUN.
+  Verify the procedure and failure cases offline, then stop for Smith's
+  review before the pilot or shared deployment.
+
+- BENCH-025-005 [ ] Pin the Nurples-owned fixture and run a separately approved
+  pilot on a bounded fixture and reused workspace. Verify live argument
+  delivery, report save and close, and exact-file cleanup through the
+  deployed SD service. Compare fresh attempts with retained
   records, verify serial/report identity and totals, and record SD occupancy,
   transfer count and elapsed time for staging, target workload, collection
   and cleanup. Prove normal CLI and handback. Review the pilot before
@@ -189,3 +203,152 @@ with a change to D03.
 The current `POSE.BIN` remains subject to Smith's explicit leave-in-place
 direction. The sync test remains on hold. The approved plan does not select
 a live pilot, authorize historical cleanup or transfer bench custody.
+
+## Offline results
+
+The [packet contract](../operations/olimex-bench/REPORT-LIFECYCLE.md) and
+[AgonDev example](../../examples/olimex-report/README.md) document the normal
+stage and run entry points, repeat-stage reuse, collection-only recovery and
+per-report evidence. The initial implementation covers automated schema-3
+packets with mirrored MOS output and verified production firmware. The
+native UART listener-handoff path and human-start jobs retain their current
+interfaces. Rollout to the shared checkout follows pilot review.
+
+| Check | Evidence |
+| --- | --- |
+| Firmware and ABI | Reviewed `Run`, executable parameters and public FatFS calls against the official MOS docs, upstream MOS v3.0.2 `8336409351ee5314e02801a7b72a4f1bb5282519` and EMOS Eirene r06 `abefa2f943eb3089c08d85bf39e48ebb4938f4bd`. Both source handlers expose A as FRESULT and BC as the count for 83h. The AgonDev wrapper discards A, so the example uses a small ADL wrapper. The linked wrapper and caller disassembly agree on the stack arguments and return register. |
+| Local built example | AgonDev Clang 15.0.7 built an 8,443-byte MOS ADL executable at `040000h`, SHA-256 `09ea71ffdd38e9a64a07b0c6d61e1edc5f50a4f7e91eb1db3a7fa705dd22ca64`. The linker map reports 54 bytes of BSS for the complete example. The local packet SHA-256 `ca1e003d1d01d5768b3fd0bce1af3ccbf76b0189e824e7c2536d1094a09a3076` passed the normal offline preflight. |
+| Fault injection | The host C harness checked five writer outcomes. The Python report tests exercised stale same-size files, FAT case collisions, target and owner binding, joined failure handling, same-packet stage reuse, short or failed saves, lost retrieval, interrupted durable archival, both sides of lost unlink acknowledgement, a replaced same-size file, reset and partial multi-output recovery. The existing runner, supervisor and transfer regressions also passed. |
+| Retained Earth evidence | Local replay independently reproduced the 27,297-byte file's 525 skipped / 5,069 VBlanks versus 561 / 5,105 on the retry's serial log. The existing Nurples decoder separately rejected the archived trace with “VBlank interval not exactly representable.” The actual SD was outside this tranche. |
+
+Build logs, executable, map, disassembly, test logs and the pinned offline
+example packet are retained under the project's ignored
+`agents/bench-025/offline/` directory.
+
+## PC report import review — November 27
+
+The offline extension follows the approved scope at
+`822f3b525ee2dfc5ab7637c45002ab243d4ad720`. The named token-v1 run can
+defer report collection while retaining the original command-correlated
+MOS evidence. The host importer can also use a joined failed run with
+a complete RUN witness. It binds the original packet, attempt, transcript
+and declared report paths, stores each PC copy in a fresh import directory
+and runs the pinned validator. It records workload and report verdicts
+independently, leaves prior evidence intact and makes no bench calls. See
+the [operator commands](../operations/olimex-bench/REPORT-LIFECYCLE.md).
+
+Offline verification passed 29 report lifecycle, 54 runner, 13 staged client
+and 14 supervisor tests. The existing offline example passed preflight.
+PC import tests cover two reports after a prior host boot, stale tokens,
+missing and truncated reports, a fixture-validator rejection, correct
+reimport in a new directory, a failed workload, changed serial evidence
+and a worker that had not joined. Logs are under `agents/bench-025/offline`.
+
+Stop here for Smith's review. No card, physical slot or pilot was used.
+The lifecycle candidate predates the shared P4-staged UART and offboard
+staging changes. Reconcile those paths before commissioning the pilot.
+Reports without the token-v1 witness retain their existing manual
+validation procedure.
+
+## Report retention on repeated runs — review draft, November 30
+
+**BENCH-025-007 — Default overwrite and optional numbering.** Proposed
+fixture field: `"report_retention": "overwrite" | "numbered"`. Omission
+selects overwrite. Upon adoption this replaces opt-in retention for automated
+fixtures with declared report paths, including existing manifests. Each
+invocation still has its own ID and small receipt. This amendment concerns
+generated reports only; the project's staged-input inventory and historical
+backlog have separate ownership. The earlier pilot and explicit hold on
+the historical POSE.BIN remain in force.
+
+| Operation | Runner behavior |
+| --- | --- |
+| Fresh invocation or deliberate rerun | Allocate a new run ID. Under the operation lock, check all declared output paths before changing any. Clear prior, conclusively owned outputs eligible for replacement and confirm all declared paths are absent immediately before dispatch. This also supports fixtures that append or require a new file. Record the dispatch and accept only outputs attributable to this invocation. If the fixture produces nothing, record a missing report; the prior host copy retains its original run ID. |
+| Collection-only retry, including PC import | Resume the original run ID, manifest, output list, validation evidence and any reserved number. Skip staging, pre-run deletion and RUN. Resume missing collection steps, validate the complete output set and reuse already verified copies. An already published attempt is idempotent. A failed or partial retry preserves the previous valid publication and recoverable card files. |
+| Prior report's only copy is still on the card | Identify the affected run and exact paths before dispatch. Offer collection/import against the original run first. Resume the rerun once a durable copy and verdict exist. The operator may explicitly discard a known run's only copy; record that decision and the paths before removal. Default overwrite alone does not grant that disposition. Preserve unidentified files pending an ownership decision. |
+| Multiple runs before physical pickup | Host numbering alone cannot preserve two same-name files on the card. For fixtures that write relative paths, an explicitly configured separate on-card working directory per attempt can retain each set. For a fixture with fixed absolute paths, collect or explicitly dispose of the previous set before reuse. |
+
+**Host publication.** In overwrite mode the runner collects into temporary
+host storage, validates the full declared set, then atomically publishes the
+set at the fixture's stable result location. For a multi-file set use a
+single atomic switch of the current generation so consumers cannot see
+mixed attempts. Release the superseded payload after that switch. Keep a
+small per-run receipt with fixture identity, paths, byte counts, validation
+and collection outcome. Earlier accepted D03 still governs archival of a
+rejected result and its reason. A failed run never publishes an older report
+as its own.
+
+In numbered mode the runner reserves one host directory such as `runs/0007/`
+for the invocation, under the project's lock. All its output files retain
+their fixture-defined names. Concurrent invocations reserve distinct numbers;
+an interrupted attempt may leave a gap. A retry uses the reserved directory.
+Neither policy requires a guest filename change or an input payload transfer.
+
+**BENCH-025-008 — Offline acceptance before pilot.** Exercise omitted policy,
+explicit overwrite and numbered mode. Run twice with identical filenames.
+Verify successful replacement, then simulate a second run producing nothing:
+its collection must fail even when the previous valid host file has the
+expected size. Cover partial multi-report writes, interrupted publication,
+concurrent numbering, a collection-only retry after host restart, and deferred
+PC pickup. Check that an uncollected sole copy blocks automatic replacement,
+explicit discard is receipted, and FAT case-folded input/output collisions
+and undeclared paths cannot be deleted. Confirm identical staged inputs
+schedule zero payload bytes. Stop for review before implementation.
+
+## Firmware lifetime and replacement during a test series
+
+- **BENCH-025-009 — Reuse a verified installation within a reservation.**
+  Bind the receipt to the board, installed image, selected slot and continuous
+  custody. Give each fixture invocation a fresh attempt. A guest or manifest
+  revision reuses that receipt while installation continuity holds. Stage only
+  changed inputs. A guest failure ends its attempt; the operator may diagnose
+  or rerun under the same installation. Collection-only retries keep the
+  original attempt. Restore production once at series close. Test a failed
+  control, corrected executable and comparison under one candidate install.
+- **BENCH-025-010 — Remove outgoing-image proof from standard overwrites.**
+  Audit the maintained operator guides, standard phase runner, firmware
+  backends and recovery entry points for every supported processor. For an
+  authorized install or production restore, allow a known, unknown or
+  previously unverified outgoing image. Outgoing identity, its digest, its
+  successful install receipt and a resolved earlier write journal must never
+  be prerequisites to replacing that same component. Record supersession
+  while retaining earlier evidence. Apply this as the ordinary default for
+  UART and offboard staging; require no exceptional flag or separate job.
+  Keep exclusive device access, joined prior workers, correct incoming image
+  and destination, unchanged companions, and verification of the newly
+  installed image and actual slot before handback. Keep unrelated pending
+  operations visible. A restore from the durable standard SD copy must work
+  even if the current job stopped before staging. Check existing-image
+  identity only when claiming reuse or when preservation or diagnosis is
+  explicitly requested.
+- **BENCH-025-011 — Exercise replacement and restoration offline.** Cover a
+  missing prior receipt, unknown prior identity, a joined failed same-device
+  FLASH followed by a failed stage in a new job (Rally), unchanged firmware
+  across guest revisions, and failed verification of the new write. Prove
+  no outgoing image read or checksum, no repeated payload staging for the
+  on-card restore, preservation of prior failure journals and no successful
+  handback after failed new-image verification. Document exact supported
+  operator actions in the standard guide.
+
+- **BENCH-025-012 — Retry transient USB ROM sync failures during compact
+  post-write verification.** If esptool cannot synchronize with the mainboard
+  ESP32 before reading the selector or obtaining the target-computed digest,
+  allow up to three retries after the initial attempt (four attempts total).
+  Apply the same rule to candidate installation, production restoration and
+  verification-only recovery. After each retryable failure, close the failed
+  serial session, perform one commissioned mainboard RTS reset under the
+  existing operation lock, then retry the compact selector and exact-range
+  digest check against the same pinned image. Stop retrying on the first
+  match and complete the usual restart and fresh MOS witness. A confirmed
+  wrong slot or digest is a verification failure and stops immediately.
+  Each attempt gets a separate receipt. Preserve the original FLASH receipt.
+  Retries issue no firmware writes, full-image downloads or fixture runs.
+  Budget the outer supervisor deadline for all four bounded attempts and
+  their resets. Report the last error and attempt count on exhaustion.
+  Offline tests must cover first-attempt success, success on the fourth
+  attempt, four sync failures, and an immediate digest or slot mismatch.
+  Assert the exact reset and attempt counts and zero additional FLASH calls.
+
+## Implementation freeze
+
+Smith approved items 007–012 for implementation and offline testing. Physical qualification and shared deployment await review.
