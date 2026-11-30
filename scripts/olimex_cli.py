@@ -16,6 +16,10 @@ class CliError(RuntimeError):
 def returned_output(captured, command, prompt):
     """Separate complete commands/output lines from a partial tail."""
     lines = LINES.split(captured)
+    if command is None:
+        # Mirror-off RUN has no command echo. exchange() drained the serial
+        # buffer before dispatch; the guest enables its mirror on exit.
+        return lines[:-1], lines[-1]
     echo = command.encode("ascii").lower()
     for index, line in enumerate(lines[:-1]):
         prefix = line[:-len(echo)]
@@ -158,8 +162,9 @@ class Observer:
 
         return self.exchange(label, command, returned, 15)
 
-    def run(self, command, prompt, success, failure, seconds, *, uart_end=None):
+    def run(self, command, prompt, success, failure, seconds, *, uart_end=None, mirror_off=False):
         success, failure = completion_markers(success, failure)
+        observed_command = None if mirror_off else command
         deferred = None
         if uart_end:
             prefix, marker = (marker_bytes(uart_end[key]) for key in ("prefix", "line"))
@@ -171,7 +176,7 @@ class Observer:
             diagnostics = re.compile(re.escape(prefix) + rb"[^\r\n]*(?:\r\n|\r|\n|$)")
 
             def terminator(data):
-                lines, _ = returned_output(data, command, prompt)
+                lines, _ = returned_output(data, observed_command, prompt)
                 return any(line.partition(prefix)[1:] == (prefix, marker[len(prefix):])
                            for line in lines)
 
@@ -180,9 +185,14 @@ class Observer:
         def complete(data):
             if uart_end:
                 data = diagnostics.sub(b"", data).rstrip(b"\r\n")
-            return command_result(data, command, prompt, success=success, failure=failure)
+            return command_result(data, observed_command, prompt, success=success, failure=failure)
 
-        return self.exchange("run", command, complete, seconds, deferred=deferred)
+        if mirror_off:
+            self.mirror_off(prompt, "mirror-off-run")
+        result = self.exchange("run", command, complete, seconds, deferred=deferred)
+        if mirror_off and self.witness("run-mirror-witness").lower() != prompt.lower():
+            raise CliError("MOS returned to a different directory after mirror-off RUN")
+        return result
 
     def run_to_listener(self, batch, seconds, uart_end, listener_status):
         marker = marker_bytes(uart_end["line"])

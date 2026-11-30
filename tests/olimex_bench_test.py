@@ -114,6 +114,26 @@ class TestObserver(unittest.TestCase):
                 self.assertEqual(transcript.getvalue(), b"".join(chunks))
                 dispatch.assert_called_once_with("run", self.RUN)
 
+    def test_mirror_off_run_accepts_exit_marker_without_run_echo(self):
+        prompt = b"/test/full *"
+        reader = MagicMock(in_waiting=0)
+        reader.read.side_effect = [prompt + b"VDU 3\r\n", b"PASS\r\n" + prompt,
+                                   b"VDU 65 66 67 68 69 70 13 10\r\nABCDEF\r\n" + prompt]
+        dispatch = MagicMock()
+        with patch("olimex_cli.secrets.token_hex", return_value="abcdef"):
+            Observer(reader, BytesIO(), dispatch).run(
+                self.RUN, prompt, b"PASS", b"FAIL", 2, mirror_off=True)
+        self.assertEqual([c.args[1] for c in dispatch.call_args_list],
+                         ["VDU 3", self.RUN, "VDU 65 66 67 68 69 70 13 10"])
+
+    def test_mirror_off_run_rejects_failure_and_prompt_without_marker(self):
+        for tail in (b"FAIL op=12\r\n/ *", b"/ *"):
+            reader = MagicMock(in_waiting=0)
+            reader.read.side_effect = [b"VDU 3\r\n", tail]
+            with self.assertRaises(CliError):
+                Observer(reader, BytesIO(), MagicMock()).run(
+                    self.RUN, b"/ *", b"PASS", b"FAIL", 2, mirror_off=True)
+
     def test_stale_end_does_not_complete_the_run(self):
         end = {"prefix": "PNT ", "line": "PNT end retained=128", "seconds": 1}
         reader = MagicMock(in_waiting=0)
@@ -448,7 +468,7 @@ class TestBench(unittest.TestCase):
                 port.assert_called_once()
             observer.run.assert_called_once_with("RUN &040000", b"/test/demo/full *",
                                                  b"PASS", b"FAIL", 120,
-                                                 uart_end=fixtures[0]["uart_end"])
+                                                 uart_end=fixtures[0]["uart_end"], mirror_off=False)
             self.assertEqual(observer.change_directory.call_args_list[1].args,
                              ("restore-cwd", "/", b"/test/demo/full *"))
             for client, path in zip(clients, fixtures[0]["results"]):

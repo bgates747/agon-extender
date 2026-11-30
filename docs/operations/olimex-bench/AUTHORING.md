@@ -419,3 +419,16 @@ keyboard input and the passive mainboard UART, and records a fresh command
 response. It sends no request to the P4 file-service endpoints. It supplies
 MOS evidence only. Handback separately verifies idle transfer status,
 closed serial handles and any required firmware restoration before check-in.
+
+### Printer mirror during automated RUN
+
+Set `"run_mirror": "off"` on each fixture that requires the VDP printer
+mirror disabled, for example a FRAME timing arm. The runner witnesses MOS,
+changes directory and loads with the mirror enabled, then issues VDU 3
+immediately before RUN. The guest must close its frame session and send VDU 2
+on its common exit path before printing the configured success or failure
+line. The runner captures the exit line and prompt and challenges MOS before
+collecting results. A guest that exits silently will time out. Existing jobs
+that omit this field (or specify `"on"`) retain their mirrored RUN command
+and completion checks. Human starts and listener handoffs own their existing
+mirror lifecycle.

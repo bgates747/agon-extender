@@ -137,6 +137,11 @@ def listener_batch(job):
 
 def validate_fixture(job, schema, *, named, manual=False):
     sd_path(job["sd_program"], ("/test",))
+    if "run_mirror" in job:
+        if job["run_mirror"] not in ("on", "off"):
+            raise ValueError("run_mirror must be on or off")
+        if manual or "listener_handoff" in job:
+            raise ValueError("run_mirror applies to automated RUN with fixture completion markers")
     if named:
         if "sd_result" in job or "expected_agon" in job or "p4_probe" in job:
             raise ValueError("Named fixtures use dynamic result files")
@@ -1000,7 +1005,8 @@ class Bench:
                     prompt = returned
                 else:
                     observer.run(f"RUN &{job['address']}", prompt, job["success"].encode(),
-                                 job["failure"].encode(), job["seconds"], uart_end=job.get("uart_end"))
+                                 job["failure"].encode(), job["seconds"], uart_end=job.get("uart_end"),
+                                 mirror_off=job.get("run_mirror") == "off")
                 if leave_reports:
                     returned = observer.witness("post-run-witness")
                     if returned.lower() != prompt.lower():
