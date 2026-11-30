@@ -12,6 +12,7 @@ int service_init_mode(const char *,std::uint32_t,int);
 unsigned service_request(const std::uint8_t *,unsigned,std::uint8_t *);
 void service_stop();
 void service_enable_uart_block();
+void service_enable_uart_stream();
 }
 using namespace agon::extender::storage;
 using namespace agon::extender::storage::fast;
@@ -33,7 +34,12 @@ struct Peer : Link {
     assert(queue.postOwned(token,p,n,out,size,ticks)==202);
     std::uint8_t request[SD_UART_WRITE_MAX],response[240];
     unsigned got=queue.take(request,ticks);assert(got==n);
-    auto reply=service_request(request,got,response);assert(reply);
+    auto reply=service_request(request,got,response);
+    if(p[12]==SD_STREAM_WRITE) {
+      assert(!reply);
+      return queue.postOwned(token,p,n,out,size,++ticks)==200 && size==0;
+    }
+    assert(reply);
     if(exchanges==corruptAt)response[8]^=1;
     // Wrong-identity response cannot satisfy the actual P4 queue.
     if(!queue.receive(response,reply,++ticks))return false;
@@ -55,14 +61,18 @@ void setup(const std::filesystem::path &root){
 }
 int main(int argc,char **argv){
   assert(argc==2);std::filesystem::path root=argv[1];
-  for(unsigned block:{212U,512U}) for(unsigned size:{0U,1U,211U,212U,213U,511U,512U,513U,65537U,1100000U}){
+  for(unsigned mode:{0U,1U,2U}) for(unsigned size:{0U,1U,211U,212U,213U,511U,512U,513U,65537U,1100000U}){
     setup(root);
-    if(block==512)service_enable_uart_block();
+    const unsigned block=mode?512:212;
+    if(mode==1)service_enable_uart_block();
+    if(mode==2)service_enable_uart_stream();
     auto bytes=content(size);FILE *f=spool(bytes);Peer peer;
     Plan p{"/test/file",123,size,101,true,true};Engine engine(peer,55);
     auto done=engine.run(p,f);fclose(f);
     assert(done.error==Ok&&done.bytes==size&&done.size==size);
-    assert(done.records==4+(size+block-1)/block); // HELLO BEGIN FINISH ACTIVATE
+    assert(done.records==4+(size+block-1)/block);
+    assert((size+block-1)/block==std::count(peer.operations.begin(),peer.operations.end(),
+                                         mode==2?SD_STREAM_WRITE:SD_WRITE)); // HELLO BEGIN FINISH ACTIVATE
     assert(fs_read_bytes()==20); // activation reads metadata only, no payload verification
     for(auto op:peer.operations)assert(op!=SD_READ);
     std::ifstream in(root/"test/file",std::ios::binary);
@@ -86,6 +96,15 @@ int main(int argc,char **argv){
     assert(r.error==Remote&&r.remoteStatus==SD_FILE_ERROR&&r.filesystem);fclose(f);
     assert(!std::filesystem::exists(root/"test/fault"));
   }
+  // The stream silently retains a failed SD write and reports it at FINISH.
+  setup(root);service_enable_uart_stream();Peer streamFault;
+  f=spool(content(1100));fs_fault(3,1);
+  Engine streaming(streamFault,61);
+  auto failed=streaming.run(Plan{"/test/stream-fault",129,1100,101,true,true},f);
+  fclose(f);
+  assert(failed.error==Remote && failed.remoteStatus==SD_FILE_ERROR);
+  assert(streamFault.operations.back()==SD_FINISH);
+  assert(!std::filesystem::exists(root/"test/stream-fault"));
   for(unsigned mode=0;mode<3;++mode){
     setup(root);Peer peer;f=spool(content(1024));
     if(mode==0)peer.failAt=3;if(mode==1)peer.corruptAt=3;if(mode==2)peer.resetAt=3;

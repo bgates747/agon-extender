@@ -46,10 +46,11 @@ class SdService {
                       unsigned &out_length,std::uint32_t now) {
     out_length=0;
     if(n>=SD_HEADER && online(now) && data[2]!=protocol_)return 400;
-    if((n>SD_MAX_RECORD && !owner_) || !sd_valid_uart_request(data,n) || data[3]!=SD_REQUEST || data[13] || !sd_u32(data+8))return 400;
+    if((!owner_ && (n>SD_MAX_RECORD || (n>=SD_HEADER && data[12]==SD_STREAM_WRITE))) || !sd_valid_uart_request(data,n) || data[3]!=SD_REQUEST || data[13] || !sd_u32(data+8))return 400;
     if(request_length_ && sd_u32(data+4)==sd_u32(request_+4) &&
        sd_u32(data+8)==sd_u32(request_+8)) {
       if(n!=request_length_ || std::memcmp(data,request_,n))return 409;
+      if(sent_ && request_[12]==SD_STREAM_WRITE) return 200;
       if(response_length_) {
         std::memcpy(out,response_,response_length_);out_length=response_length_;return 200;
       }
@@ -67,6 +68,7 @@ class SdService {
         (request_[12]==SD_PARALLEL_WRITE || request_[12]==SD_PARALLEL_READ ||
          now-sent_at_<400)))return 0;
     std::memcpy(out,request_,request_length_);sent_=true;sent_at_=now;
+    if(request_[12]==SD_STREAM_WRITE) pending_=false;
     return request_length_;
   }
   // Sole console owner, only after actual EMOS release/admission. Presence
