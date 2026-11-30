@@ -279,6 +279,11 @@ slot and installed-image receipt agree. No programmer connection or FLASH
 write occurs on that path. Finish the series with one production restore.
 Use `return-production` to close a mainboard-only series after a failed arm.
 
+For production fixtures, set `"firmware": {}`. An explicit production phase
+can also reuse a matching verified handback across reservations. The runner
+checks any required OTA slot and carries the original receipt through RUN
+and handback.
+
 For a stock FLASH leg, the Pi uses the commissioned FLASH v1.9 identity and
 checks its SD metadata.
 FLASH reads the candidate or restore file on the Agon SD card and prints its
@@ -445,7 +450,7 @@ mirror lifecycle.
 ## Extender deployment inputs shared across tasks
 
 For compatible named schema-3 UART jobs, use the commissioned sibling checkout
-`../olimex-bench` at `a3f1c4f6`. Follow its [reuse instructions](../../../../olimex-bench/docs/operations/olimex-bench/AUTHORING.md#reuse-fixture-inputs-across-runs)
+`../olimex-bench` at `a71fbe7f`. Follow its [reuse instructions](../../../../olimex-bench/docs/operations/olimex-bench/AUTHORING.md#reuse-fixture-inputs-across-runs)
 and run its `scripts/olimex_bench.py` from that checkout. All Extender worktrees
 use the main Extender checkout’s ignored `build/olimex/` directory. Assemble
 each job’s inputs under `deployments/<job>/` and copy the top-level object from

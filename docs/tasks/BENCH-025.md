@@ -7,7 +7,7 @@ after the Pi has safely recorded it. Smith approved the plan on November 27,
 2026, with the revised D03 cleanup rule below.
 Extender owns the shared design and runner. Nurples owns its pilot fixture.
 The two-run hardware pilot passed on November 30. The commissioned shared
-runner is `a3f1c4f6`. Historical SD backlog review remains open under item 006.
+runner is `a71fbe7f`. Historical SD backlog review remains open under item 006.
 
 ## Starting evidence
 
@@ -348,6 +348,22 @@ schedule zero payload bytes. Stop for review before implementation.
   Offline tests must cover first-attempt success, success on the third
   attempt, three sync failures, and an immediate digest or slot mismatch.
   Assert the exact reset and attempt counts and zero additional FLASH calls.
+
+- **BENCH-025-013 — Reuse verified production firmware across reservations.**
+  Use the shared installed-image inventory at the next reservation. A
+  production-only job runs on the verified baseline. If a packet explicitly
+  includes a firmware phase for the exact production image already installed,
+  the Pi reuses its verification receipt when the inventory shows a completed
+  handback, the component has no unresolved write, and any requested slot
+  matches. Apply this to mainboard VDP, P4 and EMOS installs and restores.
+  Record the reused receipt in the phase evidence for RUN and handback.
+  Skip staging the mainboard candidate when its existing proof qualifies.
+  Check offline that a prior reservation's matching production receipt
+  causes zero writes and zero new firmware reads, and that a pending
+  operation, changed pin or different required slot cannot qualify. Keep
+  custom candidate reuse scoped to the existing held reservation.
+  Offline qualification passed 197 tests. The retained app1 VDPlet, EMOS
+  and P4 receipts each qualified against the current production pins.
 
 ## Implementation freeze
 
