@@ -29,3 +29,11 @@ intact. Extender requested final host dispositions from FSIM flight, Nurples
 and HDMI coverage and notified the scheduler of the card return.
 HDMI coverage confirmed zero current inputs. Preserve the rowload reports in
 `/test/spare20a` and `/test/spare20b`.
+
+All owner dispositions are accounted for. Nurples deferred provisioning
+`/test/nurples`; its host receipt is uninitialized and its card inventory
+is unknown. FSIM retained its existing revision 60 receipt listing six inputs
+under `/test/fsim-managed/f17r01`. FSIM did not inspect the card or run the
+previews during this window; the presence of `ctrlflt.txt` is unknown.
+Neither project contributes to the 126 verified files. The scheduler cleared
+the maintenance hold. Wolf's actual changed-build receipt remains pending.
