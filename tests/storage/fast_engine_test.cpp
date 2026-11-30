@@ -18,7 +18,7 @@ using namespace agon::extender::storage;
 using namespace agon::extender::storage::fast;
 struct Peer : Link {
   SdService queue;
-  unsigned token=0,ticks=0,exchanges=0,failAt=0,corruptAt=0,resetAt=0;
+  unsigned token=0,ticks=0,exchanges=0,failAt=0,corruptAt=0,resetAt=0,dropAt=0;
   std::vector<unsigned> operations;
   Peer() {
     unsigned char p[20];sd_header_mode(p,SD_PRESENCE,101,0,0,0,0,1);sd_seal(p);
@@ -34,7 +34,7 @@ struct Peer : Link {
     assert(queue.postOwned(token,p,n,out,size,ticks)==202);
     std::uint8_t request[SD_UART_WRITE_MAX],response[240];
     unsigned got=queue.take(request,ticks);assert(got==n);
-    auto reply=service_request(request,got,response);
+    auto reply=exchanges==dropAt ? 0 : service_request(request,got,response);
     if(p[12]==SD_STREAM_WRITE) {
       assert(!reply);
       return queue.postOwned(token,p,n,out,size,++ticks)==200 && size==0;
@@ -105,6 +105,16 @@ int main(int argc,char **argv){
   assert(failed.error==Remote && failed.remoteStatus==SD_FILE_ERROR);
   assert(streamFault.operations.back()==SD_FINISH);
   assert(!std::filesystem::exists(root/"test/stream-fault"));
+  // A missing write is detected by sequence, even when the sender got no reply.
+  setup(root);service_enable_uart_stream();Peer lostBlock;
+  lostBlock.dropAt=4;
+  f=spool(content(1100));
+  Engine streamGap(lostBlock,61);
+  auto gap=streamGap.run(Plan{"/test/stream-gap",130,1100,101,true,true},f);
+  fclose(f);
+  assert(gap.error==Remote && gap.remoteStatus==SD_SEQUENCE);
+  assert(lostBlock.operations.back()==SD_FINISH);
+  assert(!std::filesystem::exists(root/"test/stream-gap"));
   for(unsigned mode=0;mode<3;++mode){
     setup(root);Peer peer;f=spool(content(1024));
     if(mode==0)peer.failAt=3;if(mode==1)peer.corruptAt=3;if(mode==2)peer.resetAt=3;
