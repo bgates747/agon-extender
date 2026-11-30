@@ -333,7 +333,7 @@ schedule zero payload bytes. Stop for review before implementation.
 - **BENCH-025-012 — Retry transient USB ROM sync failures during compact
   post-write verification.** If esptool cannot synchronize with the mainboard
   ESP32 before reading the selector or obtaining the target-computed digest,
-  allow up to three retries after the initial attempt (four attempts total).
+  allow two retries after the initial attempt (three attempts total). Stop if the third attempt fails.
   Apply the same rule to candidate installation, production restoration and
   verification-only recovery. After each retryable failure, close the failed
   serial session, perform one commissioned mainboard RTS reset under the
@@ -343,10 +343,10 @@ schedule zero payload bytes. Stop for review before implementation.
   wrong slot or digest is a verification failure and stops immediately.
   Each attempt gets a separate receipt. Preserve the original FLASH receipt.
   Retries issue no firmware writes, full-image downloads or fixture runs.
-  Budget the outer supervisor deadline for all four bounded attempts and
+  Budget the outer supervisor deadline for all three bounded attempts and
   their resets. Report the last error and attempt count on exhaustion.
-  Offline tests must cover first-attempt success, success on the fourth
-  attempt, four sync failures, and an immediate digest or slot mismatch.
+  Offline tests must cover first-attempt success, success on the third
+  attempt, three sync failures, and an immediate digest or slot mismatch.
   Assert the exact reset and attempt counts and zero additional FLASH calls.
 
 ## Implementation freeze
