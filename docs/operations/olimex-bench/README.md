@@ -144,6 +144,11 @@ an install or restore of a matching production image, the runner can reuse
 the verified inventory from the previous reservation. Any required OTA
 slot must match. The phase records the original verification receipt in
 `reused-install.json` and skips the write and firmware read.
+The inventory carries a `board_identity` with the commissioned mainboard
+MAC and P4 serial. A different device binding blocks the job. Before using
+cross-reservation reuse with a legacy inventory, the maintainer records
+those two identifiers from the commissioned host configuration after
+matching it to the retained verified handback.
 
 For any FLASH job, the install and restore image pins are separate from
 the SD payload list. The Pi matches each pin against the

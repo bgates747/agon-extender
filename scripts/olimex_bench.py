@@ -435,6 +435,21 @@ def replaceable_pending(inventory, role):
     return pending
 
 
+def firmware_board(config):
+    mac = config.get("mainboard_mac")
+    serial = config.get("p4", {}).get("serial")
+    if mac and serial:
+        return {"mainboard_mac": mac.lower(), "p4_serial": serial}
+    return None
+
+
+def check_inventory_board(inventory, config):
+    recorded = inventory.get("board_identity")
+    if recorded is not None and recorded != firmware_board(config):
+        raise RuntimeError("Firmware inventory belongs to a different board configuration")
+    return recorded is not None
+
+
 class Bench:
     reports = None
     report_base = None
@@ -955,11 +970,12 @@ class Bench:
             return {"lease": reports.lease(path, owner), "mainboard": self.config["mainboard_mac"]}
 
     def production_receipt(self, inventory, component, spec, selection):
+        bound = check_inventory_board(inventory, self.config)
         if inventory.get("pending_operation"):
             return None
         role, field = INVENTORY[component]
         entry = inventory.get(role, {})
-        handed_back = inventory.get("ready_claim") is True and entry.get("status") == "verified-standard"
+        handed_back = bound and inventory.get("ready_claim") is True and entry.get("status") == "verified-standard"
         custody = entry.get("custody")
         if not handed_back and (component == "mainboard" or not custody or custody != self.install_custody()):
             return None
@@ -1039,6 +1055,7 @@ class Bench:
 
     def firmware_ota(self, spec, selection, root, *, verify_only=False):
         inventory = bench_process.read(self.config["inventory"])
+        check_inventory_board(inventory, self.config)
         companions = olimex_vdp_ota.verified_companions(inventory)
         stage = root / "stage" / "flash-entry.json"
         durable = selection == "restore" and getattr(self, "production_return", False)
@@ -1411,6 +1428,7 @@ class Bench:
         self.idle()
         self.validate_ports()
         inventory = bench_process.read(self.config["inventory"])
+        check_inventory_board(inventory, self.config)
         if inventory.get("pending_operation"):
             raise RuntimeError("Firmware is still pending reconciliation")
         ota = olimex_vdp_ota.spec_for(self.kit)
@@ -1445,6 +1463,8 @@ class Bench:
         })
         if self.kit["firmware"]:
             inventory["ready_claim"] = True
+            if board := firmware_board(self.config):
+                inventory["board_identity"] = board
             inventory["recorded_epoch"] = time.time()
             self.update_inventory(inventory)
 
@@ -1497,6 +1517,8 @@ class Bench:
         with path.open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             self.lock = lock
+            if phase != "verify-mos" and "inventory" in self.config:
+                check_inventory_board(bench_process.read(self.config["inventory"]), self.config)
             if self.reports:
                 self.reports.custody()
             if phase == "return-production":
@@ -1952,7 +1974,10 @@ def main():
                                or arm_phase(phase) not in fixture_runs(kit)):
         parser.error("--defer-results requires a named token-v1 report run")
     if args.phase == "preflight":
-        if config and (pending := bench_process.read(config["inventory"]).get("pending_operation")):
+        inventory = bench_process.read(config["inventory"]) if config else {}
+        if config:
+            check_inventory_board(inventory, config)
+        if pending := inventory.get("pending_operation"):
             role = pending.get("component")
             if role in {INVENTORY[c][0] for c in kit["firmware"]}:
                 replaceable_pending({"pending_operation": pending}, role)

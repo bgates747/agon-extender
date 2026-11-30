@@ -122,6 +122,21 @@ class UartOnly(TestCase):
             stat.assert_called_once_with(client.return_value, fixture)
         self.assertEqual(self.runner.staged_uart.call_args.args[1:], ("put", fixture))
 
+    def test_emos_stage_uploads_only_the_custom_rom(self):
+        path = self.runner.out / "custom.bin"
+        path.write_bytes(b"custom")
+        custom = {"path": str(path), "bytes": 6, "sha256": sha256(b"custom").hexdigest()}
+        published = {"bytes": 0x20000, "sha256": "a" * 64}
+        self.runner.kit.update(schema=3, fixtures=[], firmware={
+            "emos": {"candidate_write": custom, "restore_write": published}})
+        self.runner.install_dir = "/extender/install/demo"
+        remote = "/extender/recovery/emos/production.bin"
+        receipts = {remote: dict(published, method="uart-readback-byte-compare", receipt_sha256="b" * 64)}
+        with (patch.object(ota, "cache_receipts", return_value=receipts),
+              patch.object(self.runner, "stage_uart") as stage):
+            self.runner.stage()
+        self.assertEqual(stage.call_args.args[0], {"/extender/install/demo/candidate.bin": b"custom"})
+
     def test_batch_status_wraps_successful_p4_files_only(self):
         self.runner.uart_listener = MagicMock()
         uploads = {"/test/demo/a.bin": b"abc", "/test/demo/b.bin": b"de"}
@@ -568,9 +583,11 @@ class OffboardStage(TestCase):
         (self.root / "verification.json").write_text("{}")
         with self.assertRaisesRegex(ValueError, "changed"):
             bench.offboard_proof(self.kit, self.job_sha, option)
-        self.verified["expected_results_absent"] = []
-        with self.assertRaisesRegex(ValueError, "fresh reports"):
-            bench.offboard_proof(self.kit, self.job_sha, self.write_proof())
+        for field, value in (("expected_results_absent", []), ("files_verified", 0),
+                             ("bytes_verified", 99), ("writes_synced", False)):
+            with self.subTest(field=field), patch.dict(self.verified, {field: value}):
+                with self.assertRaisesRegex(ValueError, "fresh reports"):
+                    bench.offboard_proof(self.kit, self.job_sha, self.write_proof())
         self.manifest["payloads"].pop(self.job["sd_program"])
         with self.assertRaisesRegex(ValueError, "commissioned files"):
             bench.offboard_proof(self.kit, self.job_sha, self.write_proof())
@@ -589,6 +606,9 @@ class OffboardStage(TestCase):
             self.verified.update(files_verified=1, bytes_verified=1)
             proof = bench.offboard_proof(self.kit, self.job_sha, self.write_proof())
             self.assertEqual(proof["firmware_on_card"]["restore"]["path"], published)
+            with patch.dict(receipts[published], receipt_sha256="b" * 64):
+                with self.assertRaisesRegex(ValueError, "commissioned files"):
+                    bench.offboard_proof(self.kit, self.job_sha, self.write_proof())
             self.verified.update(files_verified=2, bytes_verified=2)
             self.manifest["payloads"]["/extender/install/demo/restore-vdp.bin"] = self.app
             with self.assertRaisesRegex(ValueError, "already exists at " + published):
@@ -598,9 +618,43 @@ class OffboardStage(TestCase):
             plan = bench.offboard_manifest(self.kit, self.job_sha)
             self.assertEqual(plan["payloads"]["/extender/install/demo/candidate-vdp.bin"], custom)
             self.assertEqual(set(plan["firmware_on_card"]), {"restore"})
+            spec.update(candidate_app=self.app, restore_app=custom)
+            plan = bench.offboard_manifest(self.kit, self.job_sha)
+            self.assertEqual(plan["payloads"]["/extender/install/demo/restore-vdp.bin"], custom)
+            self.assertEqual(set(plan["firmware_on_card"]), {"candidate"})
             self.job["agon"] = self.app
             with self.assertRaisesRegex(ValueError, "already exists at " + published):
                 bench.offboard_manifest(self.kit, self.job_sha)
+
+    def test_regular_preflight_refuses_published_firmware_as_fixture_input(self):
+        source = self.root / "program.bin"
+        source.write_bytes(b"A")
+        self.job["agon"] = dict(self.app, path=str(source))
+        self.kit["firmware"] = {}
+        path = "/extender/recovery/vdp/published.bin"
+        receipts = {path: dict(self.app, method="uart-readback-byte-compare", receipt_sha256="a" * 64)}
+        with patch.object(ota, "cache_receipts", return_value=receipts):
+            with self.assertRaisesRegex(ValueError, f"already exists at {path}"):
+                bench.preflight(self.kit)
+
+    def test_legacy_offboard_replacement_option_selects_automatic_slots(self):
+        spec = self.kit["firmware"]["mainboard"]
+        spec.update(candidate_slot=0, restore_slot=1)
+        job = self.root / "job.json"
+        job.write_text(json.dumps(self.kit))
+        digest = sha256(job.read_bytes()).hexdigest()
+        self.manifest["job_sha256"] = self.verified["job_sha256"] = digest
+        argv = ["runner", "--job", str(job), "--sha256", digest,
+                "--offboard-stage", *self.write_proof(), "--replace-unverified-mainboard", "preflight"]
+        loaded = {}
+        def manifest(kit):
+            loaded.update(kit)
+            return bench.phases(kit)
+        with (patch.object(sys, "argv", argv), patch.object(bench, "preflight", side_effect=manifest),
+              patch.object(bench.Bench, "get", side_effect=AssertionError("device access"))):
+            self.assertEqual(bench.main(), 0)
+        declared = loaded["firmware"]["mainboard"]
+        self.assertEqual((declared["candidate_slot"], declared["restore_slot"]), (None, None))
 
     def test_production_job_can_admit_offboard_pins(self):
         self.kit["firmware"] = {}

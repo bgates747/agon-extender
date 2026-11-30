@@ -143,6 +143,32 @@ class Publication(unittest.TestCase):
             self.prepare("stranger", discard=second["token"])
         self.assertIn(self.paths[1], self.card)
 
+    def test_collection_only_publishes_once_without_running_guest(self):
+        arm = dict(self.job, id="direct")
+        first = self.prepare("run-direct")
+        source = self.produce(first)
+        origin = Path(first["origin"])
+        phase = self.root / "collect-run-direct-01"
+        phase.mkdir()
+        target = runner.Bench.__new__(runner.Bench)
+        target.config = {"operation_lock": self.root / "bench.lock"}
+        target.out, target.job_sha256 = phase, first["manifest"]
+        target.publication = MagicMock(return_value=self.store)
+        target.report_fence = MagicMock(return_value=first["fence"])
+        target.invoke = MagicMock(side_effect=AssertionError("guest replay"))
+        def download(job, output, named, *, original):
+            self.assertEqual(original, origin)
+            for report, path in source.items():
+                (output / Path(report).name).write_bytes(path.read_bytes())
+        target.collect_results = MagicMock(side_effect=download)
+        target.perform(phase.name, collect=(origin, arm))
+        target.out = self.root / "collect-run-direct-02"
+        target.out.mkdir()
+        target.perform(target.out.name, collect=(origin, arm))
+        self.assertEqual(bench_process.read(target.out / "collection-reused.json")["token"], first["token"])
+        target.collect_results.assert_called_once()
+        target.invoke.assert_not_called()
+
     def test_numbered_concurrent_reservations(self):
         self.store = ReportSet(self.root, "board", dict(self.job, report_retention="numbered"))
         with ThreadPoolExecutor(max_workers=4) as pool:
@@ -166,7 +192,8 @@ class Firmware(unittest.TestCase):
             self.spec[name] = {"path": str(path), "bytes": len(data), "sha256": sha256(data).hexdigest()}
         self.b = runner.Bench.__new__(runner.Bench)
         self.b.config = {"inventory": self.root / "inventory", "operation_lock": self.root / "lock",
-                         "report_lease_state": self.root / "lease", "mainboard_mac": "board"}
+                         "report_lease_state": self.root / "lease", "mainboard_mac": "board",
+                         "p4": {"serial": "extender"}}
         self.b.config["report_lease_state"].write_text('{"active":"arcade"}')
         self.b.operator = "arcade"
         self.b.kit = {"firmware": {"mainboard": self.spec}}
@@ -174,7 +201,8 @@ class Firmware(unittest.TestCase):
         self.b.out.mkdir()
         self.b.validate_ports = self.b.idle = self.b.handback = MagicMock()
         self.b.offboard = None
-        self.inventory = {"components": {}, "native_vdp": {}}
+        self.inventory = {"components": {}, "native_vdp": {},
+                          "board_identity": {"mainboard_mac": "board", "p4_serial": "extender"}}
         for role, key in ota.COMPANIONS.items():
             proof = self.root / role
             entry = {"sha256": role, "verification_receipt": str(proof), "boot_cli_ready": True}
@@ -317,6 +345,30 @@ class Firmware(unittest.TestCase):
                     proof.write_text(json.dumps(dict(record, boot_cli_ready=False)))
                     self.assertIsNone(bench.production_receipt(self.inventory, component, spec, "restore"))
 
+    def test_cross_grant_inventory_from_another_board_is_refused(self):
+        pin = self.spec["restore_app"]
+        proof = self.root / "emos-proof.json"
+        record = {"component": "emos", "sha256": pin["sha256"], "bytes": pin["bytes"],
+                  "verified_extent_sha256": pin["sha256"], "verified_extent_bytes": pin["bytes"],
+                  "boot_cli_ready": True, "status": "verified-standard", "verification_receipt": str(proof)}
+        bench_process.record(proof, record)
+        self.inventory.update(emos=record, ready_claim=True)
+        self.inventory["components"]["emos_rom_sha256"] = pin["sha256"]
+        (self.root / "docs").mkdir()
+        bench_process.record(self.root / "docs/olimex-firmware-standard.json", {"emos": pin})
+        with patch.object(runner, "ROOT", self.root):
+            self.assertIsNone(self.b.production_receipt(
+                dict(self.inventory, board_identity=None), "emos", {"restore_write": pin}, "restore"))
+            self.b.update_inventory(self.inventory)
+            self.b.stage = MagicMock(side_effect=AssertionError("device staging"))
+            for changes in ({"mainboard_mac": "different-board"}, {"p4": {"serial": "different-P4"}}):
+                with self.subTest(changes=changes), patch.dict(self.b.config, changes):
+                    with self.assertRaisesRegex(RuntimeError, "different board"):
+                        self.b.production_receipt(self.inventory, "emos", {"restore_write": pin}, "restore")
+                    with self.assertRaisesRegex(RuntimeError, "different board"):
+                        self.b.perform("stage")
+            self.b.stage.assert_not_called()
+
     def test_same_candidate_after_guest_failure_and_revised_packet(self):
         self.b.out = self.root / "install-mainboard"
         self.b.out.mkdir()
@@ -375,3 +427,38 @@ class Firmware(unittest.TestCase):
             write.assert_not_called()
         self.assertIsNone(bench_process.read(self.b.config["inventory"])["pending_operation"])
         self.assertEqual(bench_process.read(old / "child-terminal.json")["returncode"], 1)
+
+    def test_verification_only_restore_rejects_wrong_pin_then_joins_without_flash(self):
+        old = self.root / "restore-mainboard"
+        old.mkdir()
+        self.journal(old, 1)
+        (self.root / "stage").mkdir()
+        bench_process.record(self.root / "stage/flash-entry.json", {"companions": ota.companion_pins(self.inventory)})
+        pending = {"component": "native_vdp", "selection": "restore", "operation": str(old),
+                   "method": "agon-flash-v1.9", "slot": 1, "write_sha256": "wrong"}
+        self.inventory["pending_operation"] = pending
+        self.b.update_inventory(self.inventory)
+        bench_process.record(old / "usb-sync-03.json", {"connected": False, "attempt": 3, "retryable": True})
+        bench_process.record(old / "ota-reboot-announced.json", {"checksum_ok": True, "reboot_announced": True})
+        self.b.out = self.root / "verify-restore"
+        self.b.out.mkdir()
+        with (patch.object(ota, "stage_proof"), patch.object(ota, "replace") as writer,
+              patch.object(ota, "compact_verify") as usb):
+            with self.assertRaisesRegex(RuntimeError, "same pending write"):
+                self.b.perform("verify-restore")
+            pending["write_sha256"] = self.spec["restore_app"]["sha256"]
+            self.b.update_inventory(self.inventory)
+            self.b.out = self.root / "retry-proof"
+            self.b.out.mkdir()
+            with self.assertRaises(FileNotFoundError):
+                self.b.perform("verify-restore")
+            usb.assert_not_called()
+            bench_process.record(old / "after-flash-mos.json", {"prompt": "/ *"})
+            self.b.out = self.root / "confirmed-proof"
+            self.b.out.mkdir()
+            image = (self.root / "restore_app").read_bytes()
+            usb.return_value = self.replace(None, self.spec, "restore", image, None, lambda: None)
+            self.b.perform("verify-restore")
+            usb.assert_called_once()
+            writer.assert_not_called()
+        self.assertIsNone(bench_process.read(self.b.config["inventory"])["pending_operation"])

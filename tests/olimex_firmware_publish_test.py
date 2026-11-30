@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 from unittest import TestCase
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import olimex_firmware_publish as publisher
@@ -98,3 +99,36 @@ class FirmwarePublication(TestCase):
         with self.assertRaisesRegex(ValueError, "predates"):
             publisher.publish(self.catalog, self.pin, old)
         self.assertEqual(self.catalog.read_bytes(), snapshot)
+
+    def test_interrupted_commit_keeps_original_catalog_and_can_retry(self):
+        snapshot = self.catalog.read_bytes()
+        with patch.object(Path, "replace", side_effect=InterruptedError), self.assertRaises(InterruptedError):
+            publisher.publish(self.catalog, self.pin, self.receipt)
+        self.assertEqual(self.catalog.read_bytes(), snapshot)
+        self.assertEqual(publisher.publish(self.catalog, self.pin, self.receipt)["status"], "published")
+
+    def test_refuse_unverified_path_and_missing_completion(self):
+        document = json.loads(self.receipt.read_bytes())
+        for cases in ({"path": "/test/copy.bin"}, {"method": "metadata-only"}):
+            write(self.receipt, document | cases)
+            with self.assertRaises(ValueError):
+                publisher.publish(self.catalog, self.pin, self.receipt)
+        write(self.receipt, document)
+        (self.receipt.parent / "complete.json").unlink()
+        with self.assertRaises(FileNotFoundError):
+            publisher.publish(self.catalog, self.pin, self.receipt)
+        self.assertEqual(json.loads(self.catalog.read_bytes())["images"], {})
+
+    def test_historical_receipt_requires_completed_exact_get(self):
+        document = json.loads(self.receipt.read_bytes())
+        del document["method"]
+        write(self.receipt, dict(document, payload_carrier="uart"))
+        transfer = self.receipt.with_name("bistromathics-verify.json")
+        result = {"bytes": 100, "size": 100, "payload_carrier": "uart", "error": 0}
+        last = {"operation": "get", "delivered": True, "remote": self.path, "result": result}
+        write(transfer, {"last": dict(last, result=dict(result, bytes=99))})
+        with self.assertRaisesRegex(ValueError, "completed UART GET"):
+            publisher.publish(self.catalog, self.pin, self.receipt)
+        self.assertEqual(json.loads(self.catalog.read_bytes())["images"], {})
+        write(transfer, {"last": last})
+        self.assertEqual(publisher.publish(self.catalog, self.pin, self.receipt)["status"], "published")
