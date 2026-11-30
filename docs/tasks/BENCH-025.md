@@ -389,6 +389,20 @@ schedule zero payload bytes. Stop for review before implementation.
   firmware input was rejected with its registered path. The shared checkout
   stayed pinned during the active Nurples reservation.
 
+- **BENCH-025-015 — Publish SD firmware receipts from the host.**
+  Provide one publisher for VDP applications and EMOS ROMs. Accept a
+  release image pin and its completed provisioning receipt, verify the
+  receipt against the release and the joined handback, and publish the
+  card path, size, SHA-256, method and evidence reference to the shared
+  SD firmware inventory. Treat an identical publication as a no-op.
+  Preserve unrelated entries and reject a conflicting pin for an
+  existing path. Validate and update the catalog on the host. Test against
+  retained receipts and an isolated catalog without accessing the bench.
+  Implemented at `227ce22e`. The publisher reproduced all three retained SD
+  entries in an isolated catalog and treated each original entry as already
+  published. The runner recognized the reproduced entries. The offline
+  runner suite passed 203 tests. The production catalog was untouched.
+
 ## Implementation freeze
 
 Smith approved items 007–012 for implementation and offline testing. The
