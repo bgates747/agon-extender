@@ -212,7 +212,8 @@ writer's existing RAM receipt and RTS restart sequence. Keep proof of
 input, result and actual boot separate, and qualify the preserved app0
 path before the runner admits it.
 
-Physical qualification requires separate authorization.
+The next section records the approved offline contract. The pilot below
+records the subsequent authorization for the physical test.
 
 ## Frozen offline implementation contract
 
@@ -304,3 +305,242 @@ and record its verified handback. Provide the compatible P4 relay for the
 preserved-app0 series. The approved production VDPlet release and shared
 checkout retain their current selection. The timing comparison and live
 recovery cases remain open.
+
+## Authorized Olimex pilot
+
+Smith authorized this pilot with a stop at the first failed phase and the
+reservation held for review. Verify or provision the exact controlled
+return image on app0. Install the candidate on app1 and select app0 without
+an application write. Repeat both operations using the same staged inputs.
+Require fresh MOS, selected slot and running-image proof after each reset.
+
+Use the v0.4.0-derived temporary P4 relay and bind FLASH to the exact
+installed v0.4.0 EMOS ROM and matching link map. Keep EMOS installed.
+Record selector, MOS and independent proof times using the Pi monotonic
+clock. Instrument the FLASH MOSlet's write and selection commands with a
+stack fill and record the observed high-water mark at the correlated
+terminal result. The sample covers command entry through result preparation.
+CRT startup, subsequent cleanup and the separate image proof are outside
+that measurement. Keep the qualification evidence and actual grant in
+the local `agents/bench-027/pilot-r01` record.
+
+Pilot r01 stopped before the first mainboard FLASH. The temporary P4
+relay installation passed its target digest and MOS check. The first
+fixture file copied successfully with the relay installed. The P4 then
+reported `error=4, remote=5, filesystem=0` while staging `flashproof.bin`
+over UART and retained its transfer state. The worker joined and the
+Olimex grant remains active. The last verified mainboard image is
+production VDPlet v0.1.4-alpha on app1, and EMOS v0.4.0 is intact.
+The controlled app0 installation, both cycles, and the measurements
+remain pending.
+
+Smith returned to MOS with Escape and verified a directory listing. At his
+direction, continuation r01 matched and discarded only the original P4
+PUT, confirmed idle state and a fresh MOS response, and reused the staged
+fixture. The single retry of `flashproof.bin` failed with `error=4,
+remote=8, filesystem=0`. The retry PUT and its evidence were retained.
+No later phase started. The workers joined and the original Olimex grant
+remains active for review.
+
+### Transfer failure diagnosis
+
+The retained P4 status for the original PUT counted 62 records and
+confirmed zero bytes. That count is HELLO, BEGIN, 59 streamed writes and
+FINISH. The listener returned `SD_SEQUENCE` (5) at FINISH. The P4 counts
+streamed writes when handed to UART and uses the listener's FINISH offset
+as the confirmed byte count on error. The sequence conflict arose before
+the listener wrote any payload. The available receipts do not identify the
+missing or rejected UART fragment.
+
+The retry counted just two records and confirmed zero bytes. Its pair of
+HELLO and BEGIN reached the listener and BEGIN returned
+`SD_RECOVERY_REQUIRED` (8), before any payload was sent. Accepted BEGIN
+opens the mainboard SD `.p17meta` and `.p17part` files. Exiting the listener
+leaves an interrupted transaction on the card, and discarding the P4 PUT
+clears only the P4's own staging. The retry therefore encountered the
+same destination's interrupted transaction. `filesystem=0` means the
+listener reported a protocol status rather than a FatFS error. The exact
+card-side files are still to be inspected.
+
+On approval, use `SD_RECOVER` inspect for that exact destination and
+abandon only a matching unfinished transaction. The supported direct
+fast UART upload waits for each write acknowledgement and can be used
+for this 29,716-byte file without repeat readback. Retain the successful
+fixture receipt. The retry job remains preserved under the original grant.
+
+### Shared VDPlet target hold
+
+The provisional VDPlet test image pinned at `c031172b` has SHA-256
+`19074207c7d416899a7c4260bcd0b966214de4d9a84885ad918370030e501284`.
+The exact export and linked map retain the stock alternate-slot switch
+with immediate receiver restart. They lack the `A1/20–22` running-image
+proof and `A1/24–26` host-controlled update and selection interfaces.
+The pilot needs those interfaces on the shared test image before it can
+exercise a selection-only return followed by Pi-controlled RTS. The
+isolated runner at `c9317537` accepts the same pinned app in both slots.
+All 200 host tests passed, including rejection of proof from the other
+slot when its digest matches. Bind the physical packet once the shared
+image provides the receiver commands.
+The existing pair and the paused run are retained evidence. Production
+VDPlet recovery remains covered by the commissioned bench procedure.
+
+### Same-path UART repeat
+
+After Smith brought the bench back up with its wiring intact, the P4
+reported idle under a new boot. Smith authorized one transfer only. The
+isolated replace-all runner resolved the original path's card transaction
+and streamed all 29,716 bytes of `flashproof.bin` to that same path over
+UART in 512-byte blocks. P4 measured 5.831 seconds for the mainboard stage
+and the host measured 6.328 seconds for the upload session. The worker
+joined, the listener exited and fresh MOS responded. Retain the evidence
+in `agents/bench-027/pilot-r01/replace-all-transfer-r01`. The existing
+Olimex grant remains active and the firmware pilot remains paused.
+
+### Stock VDP updater route
+
+Smith directed the runner and FLASH to work with the existing VDP updater.
+This supersedes the receiver extension as a prerequisite for the physical
+pilot. Keep the verified production image in app0. Admit a candidate write
+only with app0 recorded as running, then use the ordinary FLASH install,
+which targets app1. Once verified app1 is running, the FLASH MOSlet requests
+the stock alternate-slot switch. The running ESP32 selects app0 and restarts
+itself. The Pi verifies the resulting slot and image with the commissioned
+compact USB check. Use the same staged candidate for both cycles.
+
+- BENCH-027-013 [x] Add the stock switch command to the FLASH MOSlet and
+  qualify the runner's staged app0 and app1 checks, timing and receipts
+  offline. Preserve the compact digest and MOS verification gates. The
+  selected application supplies its ordinary restart. The separate
+  selector MOSlet stack sample covers command preparation until dispatch.
+
+The isolated offline runner is `96fea58a` and the FLASH fork is
+`b7214fb`. Contract 1 admits the stock route with
+`flashproof.stock_switch: true` and `flashproof.preserve_app0: true`.
+It requires the current production image in app0 and files the candidate
+and selector MOSlet staging receipts under the same job. An app1 proof
+from the current install and reservation is required to send the switch.
+The ESP32 chooses the opposite slot and restarts. The runner records
+time to the restart message and time to compact slot and image proof
+with a fresh MOS prompt. The compact verifier can retry a joined ROM
+sync failure without dispatching the selector again. The separate
+commissioned `return-production` route remains available for an
+authorized recovery that writes the current production image.
+
+The FLASH MOSlet links at 29,769 bytes with an 889-byte stack window.
+The stack sample stops before switch dispatch. Actual stack use and
+rollback time remain physical measurements. All 202 Olimex host tests
+passed, including a switch refusal followed by the stock restart message,
+an invalid stack sample and changed custody. The exact provisional VDPL
+packet passed the shared-target check and passed preflight against a
+synthetic production app0 receipt. The same production digest on app1
+was refused. Keep the checked fixture manifest beside the packet and
+run the VDPlet checker with the frozen candidate path and digest before
+normal preflight/staging and before queued dispatch. This is a host
+guard for active shared-target tests.
+
+The exact packet and logs are retained in the ignored stock-switch
+offline qualification directory. No live phase ran. The physical
+inventory still records production on app1. The pilot needs one
+ordinary stock FLASH install of the published production image into
+app0 before the two candidate cycles.
+
+### Shared VDPlet preflight and dispatch
+
+- BENCH-027-014 [x] Bind the saved reviewed manifest and frozen candidate
+  job to a project pilot command. Invoke the published VDPlet host check
+  before normal preflight and again in the queued worker immediately before
+  staging, installing, or running the shared candidate. Exercise both
+  entry points offline with a current pin and a stale pin. Keep production
+  return and recovery on their existing entry points.
+
+Use [the stock-switch pilot command](BENCH-027/stock-switch-pilot.py) for
+the candidate phases. With the exact isolated runner, reviewed manifest,
+and frozen job selected, run `preflight` first. Queue the same command
+with `stage`, `install-mainboard`, or `run-direct` as its final argument.
+Each queued invocation independently runs the live shared-target check
+before starting the phase runner. The wrapper takes the app digest and
+local path from the verified job. The bench runner still owns inventory
+checks, custody, and phase evidence.
+
+```sh
+.venv/bin/python docs/tasks/BENCH-027/stock-switch-pilot.py \
+  --runner "$runner" --job "$job" --sha256 "$job_sha256" \
+  --reviewed-manifest "$reviewed_manifest" --config "$config" \
+  --out "$evidence" --operator "$operator" preflight
+```
+
+Nine offline checks passed. The exact job ran normal preflight with a
+synthetic production app0 receipt. A recording stand-in confirmed the
+runner arguments for each queued phase. A stale qualification revision
+blocked all four entry points even with identical app bytes. A wrong
+job digest also stopped before invocation. The local qualification
+directory contains `guarded-pilot-checks.log`.
+
+### Finish the stock boot before reading the selector
+
+- BENCH-027-015 [x] Record the stock switch failure and move compact USB
+  verification after a normal-boot settling interval and a fresh MOS
+  command witness. Keep the confirmed-selector requirement. Recover the
+  stopped run with one normal boot, compact identification of the selected
+  pinned app, and one stock switch only if it rolled back to app1. Reuse
+  the staged selector MOSlet and retain the reservation.
+
+The first physical run verified production app0 and candidate app1. On
+return, the stock updater announced restart in 1.82 seconds. Its selector
+MOSlet sample used 99 of the 889 linked stack bytes. The compact verifier
+then read a CRC-valid app0 OTA record in `PENDING_VERIFY` and stopped
+before hashing the app. The mainboard needed one ordinary RTS reset to
+return to a working MOS prompt.
+
+The isolated correction waits eight seconds after the restart message and
+requires a fresh command-correlated MOS witness before opening the USB
+programmer. The production banner prints to the Legacy display. MOS supplies
+the automated readiness check, and the confirmed selector and compact
+digest supply the exact identity. All 203 host tests passed, including
+boot-witness ordering and selection of the correct checksum range.
+
+The recovery identified the candidate on app1 after the normal reset.
+One stock switch with the corrected runner returned to verified
+production VDPlet v0.1.4-alpha on app0. The restart message arrived in
+1.82 seconds, fresh MOS responded in 12.83 seconds, and compact proof and
+the final MOS witness completed in 29.49 seconds. The sample again used
+99 of 889 MOSlet stack bytes. Recovery reused the staged selector MOSlet
+and wrote no firmware. The worker joined, the pending selector was
+reconciled, and the reservation stayed held for review.
+
+Smith authorized the second cycle under the same grant. The continuation
+used the unchanged trial pins and the joined staging receipts, with zero
+UART staging payload bytes. It installed and verified the candidate on
+app1, then returned to production app0 with one stock switch. The restart
+message arrived in 1.67 seconds, MOS responded in 12.73 seconds, and compact
+proof and the final MOS witness completed in 29.70 seconds. The stack
+sample again used 99 of 889 bytes. Both phase workers joined and inventory
+records confirmed production app0 with no pending operation. Extender
+still holds the reservation for Smith's review. The earlier pilot P4 build
+remains installed and handback is pending.
+
+### Commissioned stock slot-switch return
+
+- BENCH-027-016 [x] Verify the opt-in on production P4, publish the tested
+  selector MOSlet and the scoped runner update, and complete the production
+  handback.
+
+Smith authorized one production-stack cycle before commissioning. Extender
+restored the exact production P4 application, including erased padding
+through the prior pilot write extent. Production EMOS remained in use.
+The cycle reused the staged payloads with zero UART staging bytes, verified
+the candidate on app1, and returned to verified production VDPlet on app0
+through the stock switch. The restart message arrived in 1.82 seconds,
+fresh MOS responded in 12.93 seconds, and compact proof plus the final
+MOS witness completed in 29.46 seconds. The selector sample used 99 of
+889 bytes again. The handback verified working MOS, idle transfers, and
+free serial handles with all three production applications recorded.
+
+The stock route is commissioned on `codex/olimex-bench-curated` at
+`7ae804f40becc2160416ba7d3f2361bfdcb92269`. It passed 197 host tests and
+the exact packet preflight from the refreshed sparse checkout. The
+FLASH fork publishes the tested source at `b7214fb` on
+`codex/olimex-stock-switch-r01`. The immutable host tool receipt and
+the stock slot-switch authoring section in the curated checkout own the
+operator pins. The production firmware release remains v0.4.0 with its
+existing VDPlet companion.
