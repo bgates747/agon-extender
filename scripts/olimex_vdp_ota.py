@@ -340,7 +340,14 @@ def invoke_flash(target, selection, app, begin, *, expected_crc, cached_path=Non
 
 def app_digest(target, slot, table, image):
     """Verify the selected raw extent with a 16-byte ESP32 flash digest reply."""
-    if (slot is not None and slot not in SLOTS) or not 0 < len(image) <= CAPACITY:
+    images = dict.fromkeys(SLOTS, image) if slot is None else {slot: image}
+    return selected_app_digest(target, table, images)
+
+
+def selected_app_digest(target, table, images):
+    """Select the pinned comparison extent using the confirmed OTA slot."""
+    if not images or images.keys() - SLOTS.keys() or any(
+            not 0 < len(image) <= CAPACITY for image in images.values()):
         raise ValueError("Invalid mainboard slot or application extent")
     from esptool.util import FatalError
 
@@ -380,10 +387,10 @@ def app_digest(target, slot, table, image):
             raise RuntimeError("Live mainboard partition table differs from the pinned layout")
         selector = stub.read_flash(SELECTOR, 0x2000)
         (target.out / "ota-selector.bin").write_bytes(selector)
-        actual_slot = selected_slot(selector)
-        if slot is not None and actual_slot != slot:
-            raise RuntimeError(f"FLASH selected app{actual_slot}, expected app{slot}")
-        slot = actual_slot
+        slot = selected_slot(selector)
+        if slot not in images:
+            raise RuntimeError(f"FLASH selected app{slot}, expected app{next(iter(images))}")
+        image = images[slot]
         address = SLOTS[slot]
         proof = {
             "slot": slot, "address": hex(address), "bytes": len(image),
@@ -454,8 +461,68 @@ def replace(target, spec, selection, image, table, begin):
     return compact_verify(target, selection_slot, table, image)
 
 
+def switch_stock(target, tool, slot, table, image, begin, *, stack_window=None):
+    """Select the alternate stock slot and verify the resulting app."""
+    target.own()
+    address = firmware_status.LOAD_ADDRESS
+    command = f"RUN &{address} script-switch"
+    with open_passive_serial(target.c["ports"][0], timeout=0.2) as reader:
+        with (target.out / "stock-switch-console.bin").open("xb") as capture:
+            observer = Observer(reader, capture, target.type_line)
+            target.type_line("switch-mirror-on", "VDU 2")
+            prompt = observer.witness("switch-entry")
+            observer.quiet_load(f"LOAD {tool} &{address}", prompt)
+
+            def restart(data):
+                lines, tail = returned_output(data, command, prompt)
+                if tail is None:
+                    return False
+                if any(line.startswith((b"esp_ota_set_boot_partition failed!", b"Updater is locked!",
+                                        b"Read unlock code failed!", b"Invalid parameter"))
+                       for line in lines):
+                    raise RuntimeError("Stock VDP refused the alternate-slot switch")
+                if b"restart!" not in lines:
+                    return False
+                result = {"restart_at": time.monotonic()}
+                if stack_window is not None:
+                    samples = [re.fullmatch(rb"FLASHSW1 ([0-9A-Fa-f]{4}) ([0-9A-Fa-f]{4})", line)
+                               for line in lines if line.startswith(b"FLASHSW1")]
+                    if len(samples) != 1 or samples[0] is None:
+                        raise RuntimeError("Stock selector stack sample is missing or malformed")
+                    used, intact = (int(value, 16) for value in samples[0].groups())
+                    if not used or not intact or used + intact != stack_window:
+                        raise RuntimeError("Stock selector stack sample disagrees with the linked stack window")
+                    result.update(stack_sample_used=used, stack_sample_intact=intact)
+                return result
+
+            begin()
+            started = time.monotonic()
+            result = observer.exchange("stock-switch", command, restart, 15)
+    record(target.out / "stock-switch.json", {**result, "requested_at": started})
+    # restart! precedes esp_restart(). Leave the first application boot
+    # time to confirm the OTA selection before USB enters ROM download mode.
+    time.sleep(8)
+    target.validate_ports()
+    target.idle()
+    mos_witness(target, "after-stock-restart-mos")
+    mos_at = time.monotonic()
+    target.validate_ports()
+    target.idle()
+    proof, boot = compact_verify(target, slot, table, image)
+    record(target.out / "stock-switch-timing.json", {
+        "request_to_restart_seconds": result["restart_at"] - started,
+        "request_to_mos_seconds": mos_at - started,
+        "request_to_verified_mos_seconds": time.monotonic() - started,
+    })
+    return proof, boot
+
+
 def compact_verify(target, selection_slot, table, image):
     before, proof = app_digest(target, selection_slot, table, image)
+    return proof, resume_after_digest(target, before)
+
+
+def resume_after_digest(target, before):
     target.validate_ports()
     target.idle()
     pulse(target.reset_config)
@@ -464,4 +531,4 @@ def compact_verify(target, selection_slot, table, image):
     mos_witness(target, "after-verification-mos")
     target.validate_ports()
     target.idle()
-    return proof, boot["boot"]
+    return boot["boot"]

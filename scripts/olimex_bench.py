@@ -75,6 +75,8 @@ def require_runner_version(kit):
 
 
 def validate_production_return(kit):
+    if kit.get("flashproof", {}).get("stock_switch"):
+        raise ValueError("Scripted FLASH return requires the original job and its stage evidence")
     ota = olimex_vdp_ota.spec_for(kit)
     if not ota or set(kit["firmware"]) != {"mainboard"}:
         raise ValueError("Standalone production return requires a mainboard-only FLASH packet")
@@ -290,8 +292,11 @@ def stage_seconds(kit):
     if not uart_transfer(kit):
         return 300
     files = [spec for job in fixture_runs(kit).values() for spec in fixture_inputs(job).values()]
+    if proof := kit.get("flashproof"):
+        files.append(proof["tool"])
     if ota := olimex_vdp_ota.spec_for(kit):
-        files.extend(ota[f"{selection}_app"] for selection in ("candidate", "restore")
+        selections = ("candidate",) if kit.get("flashproof", {}).get("preserve_app0") else ("candidate", "restore")
+        files.extend(ota[f"{selection}_app"] for selection in selections
                      if not olimex_vdp_ota.cached_app(ota, selection))
     seconds = 300
     if emos := kit["firmware"].get("emos"):
@@ -342,8 +347,9 @@ def preflight(kit):
     if "flashproof" in kit:
         cfg = kit["flashproof"]
         if (not named or manual or not uart_transfer(kit)
-                or set(cfg) - {"tool", "runtime", "vdp_status", "mos_status", "compact_rollback"}
-                or not set(cfg) & {"runtime", "vdp_status", "mos_status"}
+                or set(cfg) - {"tool", "runtime", "vdp_status", "mos_status", "compact_rollback",
+                               "preserve_app0", "stack_window", "stock_switch"}
+                or not set(cfg) & {"runtime", "vdp_status", "mos_status", "stock_switch"}
                 or (set(cfg) & {"runtime", "vdp_status"} and not ota)
                 or ("mos_status" in cfg and "emos" not in kit["firmware"])):
             raise ValueError("FLASH proof requires a named automated UART firmware job")
@@ -354,7 +360,23 @@ def preflight(kit):
             if (not isinstance(legs, list) or not legs or len(legs) > 2
                     or any(leg not in ("candidate", "restore") for leg in legs) or len(set(legs)) != len(legs)):
                 raise ValueError(f"Invalid FLASH proof phases for {setting}")
-        if ota:
+        for setting in ("preserve_app0", "stock_switch"):
+            if setting in cfg and cfg[setting] is not True:
+                raise ValueError(f"{setting} must be true when supplied")
+        if cfg.get("stock_switch") and (not cfg.get("preserve_app0") or set(cfg) & {
+                "runtime", "vdp_status", "mos_status", "compact_rollback"}):
+            raise ValueError("Stock slot selection requires preserved app0 and compact verification")
+        if cfg.get("preserve_app0") and (
+                not cfg.get("stock_switch")
+                or set(kit["firmware"]) != {"mainboard"}
+                or not ota or (ota.get("candidate_slot"), ota.get("restore_slot")) != (1, 0)):
+            raise ValueError("Preserved production requires mainboard FLASH from app0 to app1")
+        if cfg.get("stock_switch"):
+            olimex_vdp_ota.production_path(ota["restore_app"])
+        if "stack_window" in cfg and (not cfg.get("preserve_app0")
+                or type(cfg["stack_window"]) is not int or not 0 < cfg["stack_window"] <= 0x8000):
+            raise ValueError("Stack watermark requires the linked stack window for preserved app0")
+        if ota and not cfg.get("stock_switch"):
             runtime = set(cfg.get("runtime", []))
             if runtime != {"candidate", "restore"}:
                 production = bench_process.read(ROOT / "docs/olimex-firmware-standard.json")["vdp"]
@@ -498,6 +520,16 @@ def check_inventory_board(inventory, config):
     if recorded is not None and recorded != firmware_board(config):
         raise RuntimeError("Firmware inventory belongs to a different board configuration")
     return recorded is not None
+
+
+def preserved_app0_entry(inventory, config, spec, custody=None):
+    same_lease = custody is not None and inventory.get("native_vdp", {}).get("custody") == custody
+    if not check_inventory_board(inventory, config) or not (inventory.get("ready_claim") or same_lease):
+        raise RuntimeError("Preserved production requires board-bound verified app0 under this lease or a ready handback")
+    proof = olimex_vdp_ota.installed(inventory, spec, "restore")
+    path = Path(proof["verification_receipt"])
+    return {"receipt": str(path), "receipt_sha256": reports.digest(path),
+            "sha256": proof["sha256"], "slot": proof["slot"]}
 
 
 class Bench:
@@ -679,11 +711,14 @@ class Bench:
             inventory = bench_process.read(self.config["inventory"])
             entry = {"supersedes": replaceable_pending(inventory, "native_vdp"),
                      "companions": olimex_vdp_ota.verified_companions(inventory)}
-            if reuse := self.reusable_install(inventory, ota):
+            preserve_app0 = (getattr(self, "firmware_proof", None) or {}).get("preserve_app0")
+            if preserve_app0:
+                entry["preserved_app0"] = preserved_app0_entry(inventory, self.config, ota, self.install_custody())
+            elif reuse := self.reusable_install(inventory, ota):
                 entry["reuse"] = reuse
             bench_process.record(self.out / "flash-entry.json", entry)
             if not self.offboard:
-                for selection in ("candidate", "restore"):
+                for selection in ("candidate",) if preserve_app0 else ("candidate", "restore"):
                     if selection == "candidate" and entry.get("reuse"):
                         continue
                     app = ota[f"{selection}_app"]
@@ -1110,6 +1145,30 @@ class Bench:
         stage = root / "stage" / "flash-entry.json"
         durable = selection == "restore" and getattr(self, "production_return", False)
         entry = bench_process.read(stage) if not durable else {"companions": companions}
+        mode = getattr(self, "firmware_proof", None) or {}
+        stock_switch = mode.get("stock_switch")
+        preserved_selection = mode.get("preserve_app0") and selection == "restore"
+        if stock_switch and durable:
+            raise RuntimeError("Scripted FLASH requires the original staged job")
+        if mode.get("preserve_app0") and not verify_only:
+            if selection == "candidate":
+                if preserved_app0_entry(inventory, self.config, spec, self.install_custody()) != entry.get("preserved_app0"):
+                    raise RuntimeError("Preserved app0 entry proof changed after staging")
+            else:
+                original = entry["preserved_app0"]
+                proof = olimex_vdp_ota.installed(inventory, spec, "candidate")
+                if stock_switch:
+                    custody = self.install_custody()
+                    path = Path(proof["verification_receipt"]).resolve()
+                    installed_here = path in {
+                        (root / phase / "independent-verification.json").resolve()
+                        for phase in ("install-mainboard", "verify-candidate")
+                    }
+                    if not custody or proof.get("custody") != custody or not installed_here:
+                        raise RuntimeError("Stock switch needs this job's verified app1 under its current lease")
+                if (original["slot"] != 0 or original["sha256"] != spec["restore_app"]["sha256"]
+                        or reports.digest(Path(original["receipt"])) != original["receipt_sha256"]):
+                    raise RuntimeError("Preserved app0 identity differs from staged proof")
         if not verify_only and selection == "candidate" and entry.get("supersedes") != inventory.get("pending_operation"):
             raise RuntimeError("Pending firmware operation changed after staging")
         pending = replaceable_pending(inventory, "native_vdp")
@@ -1132,7 +1191,8 @@ class Bench:
                 if partner := self.kit["firmware"].get(role):
                     pin = partner["candidate_app"] if role == "p4" else partner["candidate_write"]
                     expected_companions[field] = pin["sha256"]
-            if selection in mode.get("runtime", []) or selection in mode.get("vdp_status", []):
+            if (selection in mode.get("runtime", []) or selection in mode.get("vdp_status", [])
+                    or (stock_switch and preserved_selection and not verify_only)):
                 olimex_vdp_ota.require_staged_file(root, mode["tool_sd"], mode["tool"])
         if expected_companions != companions:
             raise RuntimeError("The production P4 or EMOS identity changed after staging")
@@ -1143,7 +1203,7 @@ class Bench:
         if durable:
             path = olimex_vdp_ota.production_path(app)
             olimex_vdp_ota.require_cache_receipt(path, app)
-        else:
+        elif not preserved_selection:
             olimex_vdp_ota.stage_proof(self, root, selection, app)
         self.validate_ports()
         self.idle()
@@ -1154,7 +1214,7 @@ class Bench:
                 raise RuntimeError("Firmware inventory changed before FLASH confirmation")
             inventory["pending_operation"] = {
                 "component": "native_vdp", "selection": selection, "operation": str(self.out),
-                "write_sha256": app["sha256"], "method": "agon-flash-v1.9", "slot": slot,
+                "write_sha256": app["sha256"], "method": method, "slot": slot,
                 "recorded_epoch": time.time(),
             }
             if pending:
@@ -1162,6 +1222,7 @@ class Bench:
             inventory["ready_claim"] = False
             self.update_inventory(inventory)
 
+        method = "agon-flash-stock-select" if preserved_selection else "agon-flash-v1.9"
         if verify_only:
             original = root / ("install-mainboard" if selection == "candidate" else "restore-mainboard")
             failed_sync = original / "usb-sync-03.json"
@@ -1169,13 +1230,20 @@ class Bench:
                 raise RuntimeError("Verification-only retry requires a recorded transient sync failure")
             if (not pending or Path(pending["operation"]).resolve() != original.resolve()
                     or pending["selection"] != selection or pending["write_sha256"] != app["sha256"]
-                    or pending["slot"] != slot or pending["method"] != "agon-flash-v1.9"):
-                raise RuntimeError("Verification retry requires the same pending write, slot and incoming image")
-            if (bench_process.read(original / "ota-reboot-announced.json") !=
-                    {"checksum_ok": True, "reboot_announced": True} or
-                    not bench_process.read(original / "after-flash-mos.json").get("prompt")):
+                    or pending["slot"] != slot or pending["method"] != method):
+                action = "selection" if method == "agon-flash-stock-select" else "write"
+                raise RuntimeError(f"Verification retry requires the same pending {action}, slot and incoming image")
+            if method == "agon-flash-stock-select":
+                if bench_process.read(original / "stock-switch.json")["restart_at"] is None:
+                    raise RuntimeError("Original stock selector restart is missing")
+            elif (bench_process.read(original / "ota-reboot-announced.json") !=
+                  {"checksum_ok": True, "reboot_announced": True} or
+                  not bench_process.read(original / "after-flash-mos.json").get("prompt")):
                 raise RuntimeError("Original FLASH completion or MOS return is missing")
             selected, boot = olimex_vdp_ota.compact_verify(self, slot, table, image)
+        elif preserved_selection and stock_switch:
+            selected, boot = olimex_vdp_ota.switch_stock(
+                self, mode["tool_sd"], slot, table, image, begin, stack_window=mode.get("stack_window"))
         else:
             selected, boot = olimex_vdp_ota.replace(self, spec, selection, image, table, begin)
         nonce = selected.get("runtime_boot_nonce")
@@ -1187,7 +1255,7 @@ class Bench:
         receipt_path = self.out / "independent-verification.json"
         receipt = {
             **selected,
-            "component": "native_vdp", "selection": selection, "method": "agon-flash-v1.9",
+            "component": "native_vdp", "selection": selection, "method": method,
             "verified_extent_sha256": app["sha256"], "verified_extent_bytes": app["bytes"],
             "boot_cli_ready": True, "mos_boot": boot,
             "companions": companions, "verified_epoch": time.time(),
@@ -1469,6 +1537,10 @@ class Bench:
                 raise RuntimeError("P4 fixture result differs")
 
     def handback(self, restores=None):
+        if self.kit.get("flashproof", {}).get("preserve_app0"):
+            standard = bench_process.read(ROOT / "docs/olimex-firmware-standard.json")["vdp"]
+            if self.kit["firmware"]["mainboard"]["restore_app"]["sha256"] != standard["sha256"]:
+                raise RuntimeError("The preserved trial image is outside the current production handback")
         if restores is None:
             restores = {c: self.out.parent / f"restore-{c}" for c in self.kit["firmware"]}
         verified_restore = self.out.parent / "verify-restore"
@@ -1550,7 +1622,8 @@ class Bench:
             restore = Bench(self.config, self.kit, folder)
             restore.lock = self.lock
             restore.offboard = getattr(self, "offboard", None)
-            if component == "mainboard" and olimex_vdp_ota.spec_for(self.kit):
+            if (component == "mainboard" and olimex_vdp_ota.spec_for(self.kit)
+                    and not (restore.firmware_proof or {}).get("stock_switch")):
                 restore.production_return = True
                 restore.firmware_proof = None
                 spec = self.kit["firmware"][component]
@@ -2036,7 +2109,11 @@ def main():
         if ota or "emos" in kit["firmware"]:
             commissioned_sd_tool(olimex_vdp_ota.FLASH_PATH, olimex_vdp_ota.FLASH_SHA)
         if ota:
-            for selection in (("restore",) if phase == "return-production" else ("candidate", "restore")):
+            if kit.get("flashproof", {}).get("preserve_app0"):
+                selections = ("candidate",)
+            else:
+                selections = ("restore",) if phase == "return-production" else ("candidate", "restore")
+            for selection in selections:
                 if path := olimex_vdp_ota.cached_app(ota, selection):
                     olimex_vdp_ota.require_cache_receipt(path, ota[f"{selection}_app"])
     if config is not None and phase != "verify-mos":
@@ -2048,6 +2125,11 @@ def main():
         inventory = bench_process.read(config["inventory"]) if config else {}
         if config:
             check_inventory_board(inventory, config)
+            if kit.get("flashproof", {}).get("preserve_app0"):
+                custody = None
+                if args.operator and (state := config.get("report_lease_state")):
+                    custody = {"lease": reports.lease(state, args.operator), "mainboard": config["mainboard_mac"]}
+                preserved_app0_entry(inventory, config, olimex_vdp_ota.spec_for(kit), custody)
         if pending := inventory.get("pending_operation"):
             role = pending.get("component")
             if role in {INVENTORY[c][0] for c in kit["firmware"]}:

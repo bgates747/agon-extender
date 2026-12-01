@@ -327,6 +327,22 @@ class FlashPath(TestCase):
                     stub.flash_md5sum.assert_called_once_with(ota.SLOTS[1], len(self.image))
                 rom._port.close.assert_called_once()
 
+    def test_recovery_digest_uses_only_the_confirmed_slots_extent(self):
+        images = {0: b"production", 1: b"candidate app"}
+        for slot in images:
+            with (self.subTest(slot=slot), TemporaryDirectory() as folder,
+                  patch.object(ota, "mainboard_rom") as loader):
+                self.target.out = Path(folder)
+                rom = loader.return_value.return_value
+                rom.read_mac.return_value = tuple(range(6))
+                stub = rom.run_stub.return_value
+                stub.read_flash.side_effect = [self.table.ljust(0x1000, b"\xff"), self.selector(slot + 1)]
+                stub.flash_md5sum.return_value = md5(images[slot], usedforsecurity=False).hexdigest()
+                _, proof = ota.selected_app_digest(self.target, self.table, images)
+                self.assertEqual(proof["slot"], slot)
+                stub.flash_md5sum.assert_called_once_with(ota.SLOTS[slot], len(images[slot]))
+                self.assertEqual(stub.read_flash.call_args_list, [call(0x8000, 0x1000), call(ota.SELECTOR, 0x2000)])
+
     def test_compact_receipt_is_bound_to_pinned_local_bytes_and_exact_extent(self):
         source = self.root / "pinned.bin"
         source.write_bytes(self.image)

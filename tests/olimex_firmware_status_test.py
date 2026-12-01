@@ -1,6 +1,6 @@
 """Offline proof and failure boundaries for the EMOS/P4 firmware relay."""
 from contextlib import contextmanager, nullcontext
-from hashlib import sha256
+from hashlib import md5, sha256
 from io import BytesIO
 from pathlib import Path
 import struct
@@ -13,6 +13,7 @@ from zlib import crc32
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import olimex_firmware_status as status
 import olimex_vdp_ota as ota
+import olimex_bench as runner
 
 
 def snapshot(image, *, challenge=7, running=1, configured=1, address=0x150000, length=None):
@@ -22,6 +23,163 @@ def snapshot(image, *, challenge=7, running=1, configured=1, address=0x150000, l
 
 
 class FirmwareStatus(TestCase):
+    def test_stock_switch_uses_one_write_and_one_selection(self):
+        production, candidate = b"stock production", b"stock candidate"
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            stage = root / "stage"
+            stage.mkdir()
+
+            def pin(name, data):
+                path = root / name
+                path.write_bytes(data)
+                return {"path": str(path), "bytes": len(data), "sha256": sha256(data).hexdigest()}
+
+            def running(image, slot):
+                digest = md5(image, usedforsecurity=False).hexdigest()
+                return {"slot": slot, "address": hex(status.SLOTS[slot]), "bytes": len(image),
+                        "sha256": sha256(image).hexdigest(), "verification_method": ota.FLASH_DIGEST_METHOD,
+                        "target_flash_md5": digest, "expected_flash_md5": digest}
+
+            spec = {"method": "agon-flash", "candidate_slot": 1, "restore_slot": 0,
+                    "candidate_app": pin("candidate.bin", candidate),
+                    "restore_app": pin("production.bin", production),
+                    "partition_table": pin("table.bin", b"pinned layout")}
+            target = runner.Bench.__new__(runner.Bench)
+            target.config = {"inventory": str(root / "inventory.json")}
+            target.install_dir = "/extender/install/demo"
+            target.out, target.offboard = stage, None
+            target.kit = {"firmware": {"mainboard": spec}, "fixtures": [{
+                "id": "demo", "sd_program": "/test/demo/app.bin", "results": ["/test/demo/report.txt"],
+                "agon": pin("guest.bin", b"fixture"),
+            }]}
+            target.firmware_proof = {
+                "stock_switch": True, "preserve_app0": True,
+                "tool": pin("proof.bin", b"tool"), "tool_sd": f"{target.install_dir}/flashproof.bin",
+            }
+            target.stage_uart = MagicMock()
+            target.validate_ports = target.idle = target.verify_mos = MagicMock()
+            target.install_custody = MagicMock()
+            target.install_custody.return_value = None
+            entry_path = root / "production-proof.json"
+            entry = running(production, 0) | {
+                "component": "native_vdp", "verified_extent_bytes": len(production),
+                "verified_extent_sha256": sha256(production).hexdigest(),
+                "verification_receipt": str(entry_path), "boot_cli_ready": True,
+            }
+            runner.bench_process.record(entry_path, entry)
+            target.update_inventory({"native_vdp": entry, "ready_claim": True,
+                                     "components": {"native_vdp_sha256": entry["sha256"]}})
+            custody = {"lease": {"grant_id": "first"}}
+            operations = []
+
+            def stock_write(_target, _spec, selection, image, _table, begin):
+                self.assertEqual(selection, "candidate")
+                begin()
+                operations.append(("vdp", image, f"{target.install_dir}/candidate-vdp.bin", 1))
+                return running(image, 1), 2
+
+            def stock_return(_target, tool, slot, _table, image, begin, *, stack_window):
+                self.assertEqual(tool, target.firmware_proof["tool_sd"])
+                self.assertIsNone(stack_window)
+                begin()
+                operations.append(("vdp", image, None, slot))
+                return running(image, 0), 3
+
+            with (patch.object(runner, "check_inventory_board", return_value=True),
+                  patch.object(ota, "verified_companions", return_value={}),
+                  patch.object(ota, "card_image", return_value=None),
+                  patch.object(ota, "cached_app", return_value=None),
+                  patch.object(ota, "stage_proof") as upload_proof,
+                  patch.object(ota, "require_staged_file"),
+                  patch.object(ota, "replace", side_effect=stock_write) as legacy_write,
+                  patch.object(ota, "switch_stock", side_effect=stock_return) as legacy_switch):
+                provisional = runner.bench_process.read(target.config["inventory"])
+                provisional["ready_claim"] = False
+                provisional["native_vdp"]["custody"] = custody
+                runner.preserved_app0_entry(provisional, target.config, spec, custody)
+                with self.assertRaisesRegex(RuntimeError, "under this lease"):
+                    runner.preserved_app0_entry(provisional, target.config, spec, {"lease": {"grant_id": "second"}})
+                target.install_custody.return_value = custody
+                target.stage()
+                self.assertEqual(set(target.stage_uart.call_args.args[0]), {
+                    "/test/demo/app.bin", f"{target.install_dir}/flashproof.bin",
+                    f"{target.install_dir}/candidate-vdp.bin",
+                })
+                target.keyboard = MagicMock(side_effect=[{"boot": 2}, {"boot": 3}])
+                target.out = root / "install-mainboard"
+                target.out.mkdir()
+                original = entry_path.read_bytes()
+                entry_path.write_bytes(original + b"\n")
+                with self.assertRaisesRegex(RuntimeError, "entry proof changed after staging"):
+                    target.firmware_ota(spec, "candidate", root)
+                self.assertEqual(operations, [])
+                entry_path.write_bytes(original)
+                for phase, selection in (("install-mainboard", "candidate"), ("restore-mainboard", "restore")):
+                    target.out = root / phase
+                    target.out.mkdir(exist_ok=True)
+                    if selection == "restore":
+                        target.install_custody.return_value = {"lease": {"grant_id": "other"}}
+                        with self.assertRaisesRegex(RuntimeError, "current lease"):
+                            target.firmware_ota(spec, selection, root)
+                        target.install_custody.return_value = custody
+                    target.firmware_ota(spec, selection, root)
+                    current = runner.bench_process.read(target.config["inventory"])
+                    wrong_leg = "restore" if selection == "candidate" else "candidate"
+                    with self.assertRaisesRegex(RuntimeError, "Independent proof does not establish"):
+                        ota.installed(current, spec, wrong_leg)
+                self.assertEqual(operations, [
+                    ("vdp", candidate, f"{target.install_dir}/candidate-vdp.bin", 1),
+                    ("vdp", production, None, 0),
+                ])
+                upload_proof.assert_called_once_with(target, root, "candidate", spec["candidate_app"])
+                legacy_write.assert_called_once()
+                legacy_switch.assert_called_once()
+            final = runner.bench_process.read(target.config["inventory"])
+            self.assertIsNone(final["pending_operation"])
+            self.assertEqual(final["native_vdp"]["slot"], 0)
+            self.assertEqual(final["native_vdp"]["method"], "agon-flash-stock-select")
+
+    def test_stock_switch_reports_stack_and_rejects_selector_error_even_with_restart(self):
+        for output, error in (
+            (b"FLASHSW1 0010 02DB\r\nrestart!\r\n", None),
+            (b"FLASHSW1 0010 02DB\r\nesp_ota_set_boot_partition failed! err=0x1\r\nrestart!\r\n",
+             "refused"),
+            (b"FLASHSW1 0010 0001\r\nrestart!\r\n", "stack window"),
+        ):
+            with self.subTest(output=output), TemporaryDirectory() as folder:
+                target = MagicMock()
+                target.out = Path(folder)
+                observer = MagicMock()
+                observer.witness.return_value = b"/ *"
+                begin = MagicMock()
+
+                def exchange(_label, command, predicate, _seconds):
+                    begin.assert_called_once()
+                    self.assertEqual(command, "RUN &0B0000 script-switch")
+                    return predicate(b"/ *" + command.encode("ascii") + b"\r\n" + output)
+
+                observer.exchange.side_effect = exchange
+                calls = []
+                with (patch.object(ota, "open_passive_serial", return_value=nullcontext(MagicMock())),
+                      patch.object(ota, "Observer", return_value=observer),
+                      patch.object(ota.time, "sleep", side_effect=lambda _seconds: calls.append("settle")),
+                      patch.object(ota, "mos_witness", side_effect=lambda *_args: calls.append("mos")),
+                      patch.object(ota, "compact_verify",
+                                   side_effect=lambda *_args: (calls.append("digest") or {"slot": 0}, 2)) as verify):
+                    args = (target, "/tool.bin", 0, b"table", b"app", begin)
+                    if error:
+                        with self.assertRaisesRegex(RuntimeError, error):
+                            ota.switch_stock(*args, stack_window=0x2EB)
+                        verify.assert_not_called()
+                        self.assertFalse((target.out / "stock-switch.json").exists())
+                    else:
+                        self.assertEqual(ota.switch_stock(*args, stack_window=0x2EB), ({"slot": 0}, 2))
+                        self.assertEqual(calls, ["settle", "mos", "digest"])
+                        verify.assert_called_once_with(target, 0, b"table", b"app")
+                        receipt = runner.bench_process.read(target.out / "stock-switch.json")
+                        self.assertEqual((receipt["stack_sample_used"], receipt["stack_sample_intact"]), (16, 731))
+
     def test_snapshot_binds_exact_image_geometry_slot_and_challenge(self):
         image = b"image"
         digest = sha256(image).hexdigest()

@@ -362,6 +362,59 @@ publication. A missing or unsuccessful structured status stops the phase.
 The temporary P4 relay and MOSlet are used only for packets that request them.
 The ordinary bench path continues to use `/mos/flash.bin`.
 
+### Stock slot-switch return
+
+Use this opt-in on the standard two-slot layout with production VDPlet
+already verified on app0 and the commissioned production P4 and EMOS.
+The candidate must support the stock Agon FLASH alternate-slot switch.
+The first install uses ordinary FLASH. The return preserves both apps.
+For an active shared VDPlet candidate, run the project's shared-target
+guard before staging and immediately before dispatching each candidate
+phase.
+
+Author a named automated schema 3 UART job. Pin only
+`firmware.mainboard` with method `agon-flash`, `candidate_slot: 1`,
+`restore_slot: 0`, and the current production VDPlet as `restore_app`.
+Set the following fields and pin the exact selector MOSlet from the
+[stock switch tool receipt](../../../production/olimex-stock-switch-r01.json):
+
+```json
+{
+  "flashproof": {
+    "stock_switch": true,
+    "preserve_app0": true,
+    "stack_window": 889,
+    "tool": {
+      "path": "/absolute/path/to/flashproof.bin",
+      "bytes": 29769,
+      "sha256": "efe971cc4fdd6c8056485ee06b89c76f089136a1c458fcf913c0eded38223c16"
+    }
+  }
+}
+```
+
+The runner checks the app0 inventory and its existing verification
+receipt. If production is on app1, use a separately authorized ordinary
+FLASH install of the published production image to app0 before staging
+this job. Omit this opt-in for ordinary installations and restores.
+
+Stage the fixture, candidate, and MOSlet by UART. The runner does not
+upload a production image. Run `install-mainboard` and the fixture
+phases. Reuse the candidate across repeat invocations under the same
+reservation. When finished, `restore-mainboard` binds the verified app1
+install to the current reservation and runs the MOSlet's `script-switch`.
+The VDP issues its stock restart. After an eight-second settling interval
+and a fresh MOS command witness, the runner verifies app0 using the
+compact checksum and confirms MOS again. `stock-switch-timing.json`
+records restart, MOS response, and verified return times. The stack
+sample covers MOSlet command preparation before switch dispatch.
+
+Follow the bench stop procedure on failure. A joined transient USB sync
+failure can use the authorized `verify-restore` phase to retry only
+verification. If selection remains unconfirmed, keep the original
+evidence. An authorized ordinary `return-production` job remains
+available independently of this opt-in.
+
 ### Author-approved offboard SD staging
 
 When Smith stages the card offboard for a named production or Agon Flash

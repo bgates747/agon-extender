@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "tool": "Olimex bench stock slot-switch MOSlet",
+  "scope": "Opt-in selection-only return to the verified production VDPlet on app0",
+  "source_repository": "https://github.com/bgates747/agon-flash",
+  "source_revision": "b7214fb32b91e1997b139f8195e0a486aefce52a",
+  "qualification_runner_revision": "41a90558cc2b69acbc552a4c64b446a0f270433b",
+  "tool_directory": "../dist/bench-standards/olimex-stock-switch-r01",
+  "tool_pin": {
+    "file": "flashproof.bin",
+    "bytes": 29769,
+    "sha256": "efe971cc4fdd6c8056485ee06b89c76f089136a1c458fcf913c0eded38223c16"
+  },
+  "load_address": "0x0b0000",
+  "stack_window_bytes": 889,
+  "physical_qualification": {
+    "production_p4_app_sha256": "9d3236e7a606a03f2ed757bad4e0533f1c2dfc1109b3525c777c39a6db61b02e",
+    "production_emos_sha256": "2b25df28b964535027dee018f51ef1205ce7c5905c739b85944be3367dced8f4",
+    "candidate_sha256": "19074207c7d416899a7c4260bcd0b966214de4d9a84885ad918370030e501284",
+    "restored_production_sha256": "1698d5ce5ddb441279feb07198753ce99b242552c0d1245c71a00f67336422b2",
+    "restore_slot": 0,
+    "timing_seconds": {
+      "request_to_restart_seconds": 1.8226743151899427,
+      "request_to_mos_seconds": 12.930859518004581,
+      "request_to_verified_mos_seconds": 29.462304966058582
+    },
+    "stack_sample_used_bytes": 99,
+    "stage_payload_bytes": 0
+  }
+}

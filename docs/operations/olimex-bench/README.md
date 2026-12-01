@@ -464,6 +464,12 @@ See [mainboard FLASH jobs](AUTHORING.md#mainboard-flash-jobs) for stock
 manifests and [structured FLASH qualification](AUTHORING.md#structured-flash-qualification)
 for the opt-in MOSlet packet.
 
+For an opt-in mainboard job with verified production already on app0,
+the [stock slot-switch return](AUTHORING.md#stock-slot-switch-return) writes
+the candidate to app1. The return selects the preserved app0, waits for
+MOS, and verifies it with the compact USB checksum. It transfers and
+writes zero production firmware bytes.
+
 | Phase | What the Pi operator does |
 | --- | --- |
 | Extender VDP | Hold Agon reset through its commissioned USB RTS circuit. Use stock esptool 5.1.0 on the P4 USB at 460,800 baud. Read the partition table and OTA selector, write app0 at `0x20000` with all three flash settings set to `keep`, and retain esptool's target-digest success for the exact padded extent. Restart the P4 once and wait for its boot-pad release. Release Agon reset, then prove a working CLI. |

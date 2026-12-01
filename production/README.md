@@ -7,6 +7,11 @@ The canonical SD recovery ROM is `/extender/recovery/emos/emos-v0.4.0.bin`. The 
 The [Olimex firmware maintenance guide](olimex-bench-firmware.md#publish-the-completed-sd-receipt)
 describes how to publish a completed SD provisioning receipt.
 
+The optional [Olimex stock slot-switch tool](olimex-stock-switch-r01.json)
+is available for mainboard-only bench jobs with production parked on app0.
+Its [authoring procedure](../docs/operations/olimex-bench/AUTHORING.md#stock-slot-switch-return)
+uses the current production firmware with a job-scoped FLASH MOSlet.
+
 ## Earlier v0.3.0 installation
 
 
