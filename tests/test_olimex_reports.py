@@ -312,6 +312,68 @@ class Bindings(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Original operator"):
                 olimex_bench.verify_bound_phase(args, phase, "different", binding)
 
+    def test_bound_report_history_accepts_aliases_and_reports_actual_mismatches(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "original"
+            phase = "run-no-jit"
+            folder = root / phase
+            folder.mkdir(parents=True)
+            alias = root.with_name("alias")
+            alias.symlink_to(root, target_is_directory=True)
+            config = root / "config.json"
+            config.write_text('{"url":"http://mock"}')
+            job = root / "job.json"
+            job.write_text("{}")
+            args = argparse.Namespace(out=root, job=job, config=config, sha256=reports.digest(job))
+            argv = olimex_bench.child_argv(args, phase)
+            binding = {"sha256": "binding"}
+            owner = {"owner": "owner", "lease": "chat:owner", "phase": phase}
+            bench_process.record(folder / "supervisor-started.json", owner | {"argv": argv})
+            receipt = folder / "operation-binding.json"
+            bench_process.record(receipt, binding)
+            bench_process.record(folder / "complete.json", {"state": "completed"})
+            bench_process.record(folder / "child-started.json",
+                                 {"argv": argv, "boot": "previous-host-boot", "start": "10",
+                                  "pid": 99, "pgid": 99})
+            bench_process.record(folder / "child-terminal.json",
+                                 {"pid": 99, "returncode": 0, "direct_child_joined": True,
+                                  "group_terminal": True, "live_group_members": []})
+            args.out, args.job, args.config = alias, alias / job.name, alias / config.name
+
+            def verify(current_binding=binding):
+                return olimex_bench.verify_bound_phase(
+                    args, phase, "owner", current_binding, historical=True)
+
+            self.assertEqual(verify(), 0)
+            with self.assertRaisesRegex(RuntimeError, "operation binding differs"):
+                verify({"sha256": "different"})
+
+            receipt.unlink()
+            bench_process.record(receipt, binding | {"config_sha256": reports.digest(config)})
+            self.assertEqual(verify(), 0)
+            other_config = root / "other-config.json"
+            other_config.write_bytes(config.read_bytes())
+            args.config = other_config
+            with self.assertRaisesRegex(RuntimeError, "--config file identity differs"):
+                verify()
+            args.config = alias / config.name
+
+            other_job = root / "other-job.json"
+            other_job.write_bytes(job.read_bytes())
+            args.job = other_job
+            with self.assertRaisesRegex(RuntimeError, "--job file identity differs"):
+                verify()
+            args.job = alias / job.name
+            args.sha256 = "a" * 64
+            with self.assertRaisesRegex(RuntimeError, "--sha256 differs"):
+                verify()
+            args.sha256 = reports.digest(job)
+
+            # Even a formatting-only change differs from the recorded bytes.
+            config.write_text('{ "url": "http://mock" }')
+            with self.assertRaisesRegex(RuntimeError, "--config bytes differ"):
+                verify()
+
     def test_stage_reuse_skips_upload_with_matching_destination_metadata(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

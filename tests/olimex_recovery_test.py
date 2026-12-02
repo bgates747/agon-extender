@@ -261,7 +261,7 @@ class Recovery(unittest.TestCase):
 
     def test_changed_config_binding(self):
         self.binding = {"sha256": "changed"}
-        with self.assertRaisesRegex(RuntimeError, "config differs"):
+        with self.assertRaisesRegex(RuntimeError, "operation binding differs"):
             self.run_recovery()
 
     def test_unjoined_original_failure(self):
@@ -288,7 +288,7 @@ class Recovery(unittest.TestCase):
 
     def test_wrong_packet(self):
         self.args.sha256 = "other"
-        with self.assertRaisesRegex(RuntimeError, "packet"):
+        with self.assertRaisesRegex(RuntimeError, "--sha256 differs"):
             self.run_recovery()
 
     def test_started_successor(self):

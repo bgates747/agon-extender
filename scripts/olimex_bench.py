@@ -1745,6 +1745,51 @@ def prior_argv(args, kit, phase, supervisor):
     return child_argv(original, phase, defer_results=allow_defer and "--defer-results" in observed)
 
 
+def verify_phase_argv(phase, expected, recorded):
+    path_options = {"--job", "--config", "--out", "--reuse-stage", "--offboard-stage"}
+    if len(recorded) != len(expected):
+        raise RuntimeError(f"Original argument count differs for {phase}: "
+                           f"recorded {len(recorded)}, requested {len(expected)}")
+    for index, (requested, original) in enumerate(zip(expected, recorded, strict=True)):
+        if requested == original:
+            continue
+        option = expected[index - 1] if index >= 3 else None
+        if option in path_options:
+            try:
+                if Path(requested).samefile(original):
+                    continue
+            except OSError:
+                pass
+            raise RuntimeError(f"Original {option} file identity differs for {phase}: "
+                               f"recorded {original!r}, requested {requested!r}")
+        label = option if option and option.startswith("--") else f"argument {index + 1}"
+        raise RuntimeError(f"Original {label} differs for {phase}: "
+                           f"recorded {original!r}, requested {requested!r}")
+
+
+def verify_phase_supervisor(args, phase, supervisor, owner, binding, *, kit=None):
+    for field, expected in (("operator", owner), ("lease", f"chat:{owner}"), ("phase", phase)):
+        recorded = supervisor["owner" if field == "operator" else field]
+        if recorded != expected:
+            raise RuntimeError(f"Original {field} differs for {phase}: "
+                               f"recorded {recorded!r}, requested {expected!r}")
+    argv = supervisor["argv"]
+    verify_phase_argv(phase, prior_argv(args, kit, phase, supervisor), argv)
+    recorded_binding = bench_process.read(args.out / phase / "operation-binding.json")
+    # Older receipts bind the parsed configuration in the operation digest.
+    if "config_sha256" in recorded_binding:
+        original_sha = recorded_binding.pop("config_sha256")
+        current_sha = sha256(args.config.read_bytes()).hexdigest()
+        if original_sha != current_sha:
+            raise RuntimeError(f"Original --config bytes differ for {phase}: "
+                               f"recorded SHA-256 {original_sha}, requested {current_sha}")
+    if recorded_binding != binding:
+        raise RuntimeError(f"Original operation binding differs for {phase}: "
+                           f"recorded {recorded_binding}, requested {binding}")
+    # Keep the exact command when comparing the supervisor with its own child.
+    return argv
+
+
 def runtime_preflight(kit, config):
     # reboot_pair uses the runner interpreter even for a mainboard-only job.
     if {"mainboard", "p4"}.intersection(kit["firmware"]):
@@ -1763,11 +1808,7 @@ def runtime_preflight(kit, config):
 def verify_bound_phase(args, phase, owner, binding, *, code=None, historical=False):
     folder = args.out / phase
     supervisor = bench_process.read(folder / "supervisor-started.json")
-    argv = prior_argv(args, None, phase, supervisor)
-    if (supervisor["owner"] != owner or supervisor["lease"] != f"chat:{owner}"
-            or supervisor["phase"] != phase or supervisor["argv"] != argv
-            or bench_process.read(folder / "operation-binding.json") != binding):
-        raise RuntimeError(f"Original operator, packet or config differs for {phase}")
+    argv = verify_phase_supervisor(args, phase, supervisor, owner, binding)
     result = bench_process.read(folder / "child-terminal.json")["returncode"]
     if code is not None and result != code:
         raise RuntimeError(f"Unexpected exit for {phase}: {result}")
@@ -1987,11 +2028,7 @@ def recovery_history(args, kit, failed, owner, binding):
     def verify(phase, *, fault=False):
         folder = args.out / phase
         supervisor = bench_process.read(folder / "supervisor-started.json")
-        argv = prior_argv(args, kit, phase, supervisor)
-        if (supervisor["owner"] != owner or supervisor["lease"] != f"chat:{owner}"
-                or supervisor["phase"] != phase or supervisor["argv"] != argv
-                or bench_process.read(folder / "operation-binding.json") != binding):
-            raise RuntimeError(f"Original operator, packet or config differs for {phase}")
+        argv = verify_phase_supervisor(args, phase, supervisor, owner, binding, kit=kit)
         code = 0
         if fault:
             blocked = bench_process.read(folder / "blocked.json")
@@ -2076,7 +2113,8 @@ def main():
     import_phase = re.fullmatch(rf"import-({ATTEMPT_PHASE})-(0[1-9]|[1-9][0-9])", args.phase)
     if phase != "verify-mos" and not (import_phase or args.import_reports):
         require_runner_version(kit)
-    config = bench_process.read(args.config) if args.config else None
+    config_bytes = args.config.read_bytes() if args.config else None
+    config = json.loads(config_bytes) if config_bytes is not None else None
     if import_phase or args.import_reports:
         if not (import_phase and args.import_reports and args.config and args.out) or args.defer_results:
             parser.error("PC report import needs --import-reports, --config, --out and import-run-ID-NN")
@@ -2188,7 +2226,9 @@ def main():
             raise RuntimeError("Worker is missing its supervisor binding")
         # Retain only the digest of the local binding in evidence.
         binding = operation_binding(args, config, offboard=offboard)
-        bench_process.record(folder / "operation-binding.json", binding)
+        bench_process.record(folder / "operation-binding.json", {
+            **binding, "config_sha256": sha256(config_bytes).hexdigest(),
+        })
         bench = Bench(config, kit, folder)
         bench.job_sha256 = args.sha256
         bench.offboard = offboard
@@ -2260,12 +2300,7 @@ def main():
             if ota or planned == "enter-cwd" or prior == "enter-cwd" or prior.startswith("run-"):
                 previous = args.out / prior
                 previous_supervisor = bench_process.read(previous / "supervisor-started.json")
-                argv = prior_argv(args, kit, prior, previous_supervisor)
-                if (previous_supervisor["owner"] != supervisor["owner"]
-                        or previous_supervisor["lease"] != supervisor["lease"]
-                        or previous_supervisor["phase"] != prior
-                        or bench_process.read(previous / "operation-binding.json") != binding):
-                    raise RuntimeError(f"Original operator, packet or config differs for {prior}")
+                argv = verify_phase_supervisor(args, prior, previous_supervisor, owner, binding, kit=kit)
             bench_process.verify_child(args.out / prior, argv)
         if retry_phase:
             bench_process.verify_child(args.out / planned, child_argv(args, planned),
