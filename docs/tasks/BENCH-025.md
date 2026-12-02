@@ -437,6 +437,25 @@ schedule zero payload bytes. Stop for review before implementation.
   compliance while retaining their reservations. The commissioned checkout
   rejected stale packets and accepted a regenerated packet.
 
+- **BENCH-025-019 — Replace all staged inputs and reset a failed upload.**
+  Give ordinary UART staging an explicit `--replace-all` option when
+  preparing a job. Upload the packet's inputs to their existing SD paths.
+  Resolve each input's interrupted card transaction, including its partial
+  file and journal. Adopt a recorded failed PUT when supplied, clear that
+  P4 job, exit its listener if it is still running, and reopen the listener
+  for card recovery and staging. Reuse the listener's existing recovery and
+  activation commands. Leave saved reports under their current lifecycle
+  policy. Test replacement, retry after failure, and an unrelated live P4
+  job offline before using the option on Olimex.
+
+  Offline candidate `ed930ed1` passed 197 Olimex tests. The exact
+  BENCH-027 retained PUT passed preflight as a contract-2 replace-all
+  packet. The commissioned contract-1 runner rejected it. A same-path
+  single-file hardware run then passed after the bench had restarted. It
+  exercised card transaction recovery and the streaming replacement.
+  The matching live P4 discard is still qualified offline only. The
+  shared checkout has not been updated.
+
 ## Implementation freeze
 
 Smith approved items 007–012 for implementation and offline testing. The
