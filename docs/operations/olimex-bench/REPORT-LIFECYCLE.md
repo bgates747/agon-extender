@@ -24,11 +24,16 @@ For the publication from a particular run, follow `results` in its
 The fixture keeps its own output filenames. Each invocation gets a fresh
 attempt receipt, even if the guest binary and input inventory match.
 
-The Pi checks every declared output before dispatch. It retains unidentified
-files. A known attempt's last SD copy requires collection or an explicit
-`--discard-report ATTEMPT` on the replacement run under continuous custody.
-Another invocation against the same offboard workspace requires fresh evidence
-that its declared output paths are vacant. To retain two sets on the card
+Pass `--overwrite-reports` on an automated UART `run-ID` or
+`attempt-run-ID-NN` to replace the selected fixture's existing declared SD
+report files before RUN. This works after a crash or reboot and requires no
+previous report token or success marker. The runner leaves other files and
+directories alone. Omit the switch to keep unidentified files or the last
+SD copy for collection. The existing `--discard-report ATTEMPT` also
+works for paths listed by that attempt.
+
+An offboard workspace requires fresh evidence that its declared output
+paths are vacant. To retain two sets on the card
 before pickup, give a relative-path fixture separate working directories.
 After collection the Pi publishes the complete set with one directory-link
 switch. Ordinary successful runs clear their archived card outputs.

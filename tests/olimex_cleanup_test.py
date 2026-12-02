@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import bench_process
 import olimex_bench as runner
 import olimex_vdp_ota as ota
-from olimex_publication import ReportSet
+from olimex_publication import OVERWRITE_REPORTS, ReportSet
 from sdcard import RemoteError
 
 
@@ -84,10 +84,10 @@ class Publication(unittest.TestCase):
         self.card = Card()
         self.store = ReportSet(self.root, "board", self.job)
 
-    def prepare(self, name, discard=None):
+    def prepare(self, name, discard=None, *, fence="lease"):
         origin = self.root / name
         origin.mkdir()
-        return self.store.prepare(origin, name, "lease", self.card, discard)
+        return self.store.prepare(origin, name, fence, self.card, discard)
 
     def produce(self, attempt, *, payload=b"new"):
         origin = Path(attempt["origin"])
@@ -139,9 +139,41 @@ class Publication(unittest.TestCase):
         receipt = bench_process.read(Path(second["origin"]) / "replace-reports.json")
         self.assertEqual(receipt["discard"], first["token"])
         self.card[self.paths[1]] = b"unexpected"
-        with self.assertRaisesRegex(RuntimeError, "unidentified"):
-            self.prepare("stranger", discard=second["token"])
+        with self.assertRaisesRegex(RuntimeError, "Unidentified"):
+            self.prepare("stranger")
         self.assertIn(self.paths[1], self.card)
+
+    def test_explicit_overwrite_accepts_outputs_left_by_crash_and_reboot(self):
+        first = self.prepare("first")
+        self.card[self.paths[0]] = b"partial"
+        with self.assertRaisesRegex(RuntimeError, "Unidentified"):
+            self.prepare("blocked", fence="rebooted")
+        retry = self.prepare("retry", discard=OVERWRITE_REPORTS, fence="rebooted")
+        self.assertEqual(self.card, {})
+        self.assertNotEqual(retry["token"], first["token"])
+        receipt = bench_process.read(Path(retry["origin"]) / "replace-reports.json")
+        self.assertEqual(receipt, {"original": first["token"], "paths": self.paths[:1],
+                                   "discard": OVERWRITE_REPORTS})
+
+        self.card[self.paths[0]] = b"another partial"
+        self.prepare("retry-by-token", discard=retry["token"], fence="rebooted-again")
+        self.assertEqual(self.card, {})
+
+    def test_explicit_overwrite_is_limited_to_declared_files(self):
+        other = "/test/fixture/keep.bin"
+        self.card.update({self.paths[0]: b"old", self.paths[1]: b"directory", other: b"keep"})
+        normal_stat = self.card.stat_entry
+        self.card.stat_entry = lambda path: (0, 16) if path == self.paths[1] else normal_stat(path)
+        with self.assertRaisesRegex(RuntimeError, "path is a directory"):
+            self.prepare("directory", discard=OVERWRITE_REPORTS)
+        self.assertEqual(set(self.card), {*self.paths, other})
+        self.card.stat_entry = normal_stat
+
+        next_run = self.prepare("replace-without-prior-state", discard=OVERWRITE_REPORTS)
+        self.assertEqual(self.card, {other: b"keep"})
+        receipt = bench_process.read(Path(next_run["origin"]) / "replace-reports.json")
+        self.assertIsNone(receipt["original"])
+        self.assertEqual(receipt["paths"], self.paths)
 
     def test_collection_only_publishes_once_without_running_guest(self):
         arm = dict(self.job, id="direct")

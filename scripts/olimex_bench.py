@@ -24,7 +24,7 @@ import olimex_vdp_ota
 import olimex_firmware_status as firmware_status
 import olimex_operator_ready
 import olimex_reports as reports
-from olimex_publication import ReportSet
+from olimex_publication import OVERWRITE_REPORTS, ReportSet
 from olimex_cli import LIMIT, Observer, completion_markers, marker_bytes, report_run_result
 from olimex_flash import check_extent, flash_application, flash_mos, mainboard_programmer, mainboard_rom
 from passive_serial import open_passive_serial
@@ -1735,7 +1735,8 @@ def prior_argv(args, kit, phase, supervisor):
     original.discard_report = None
     if "--discard-report" in observed and arm_phase(phase).startswith("run-"):
         position = observed.index("--discard-report") + 1
-        if position >= len(observed) or not re.fullmatch(reports.TOKEN, observed[position]):
+        if (position >= len(observed) or observed[position] != OVERWRITE_REPORTS
+                and not re.fullmatch(reports.TOKEN, observed[position])):
             raise RuntimeError("Invalid report disposition in original supervisor receipt")
         original.discard_report = observed[position]
     allow_defer = arm_phase(phase).startswith("run-")
@@ -2089,7 +2090,11 @@ def main():
     parser.add_argument("--reuse-stage", type=Path, help="Original upload evidence root for a lifecycle job")
     parser.add_argument("--import-reports", type=Path, metavar="PC_COPY_DIR",
                         help="Validate local PC-copied reports with import-run-ID-NN")
-    parser.add_argument("--discard-report", metavar="ATTEMPT", help="Discard the named attempt’s sole SD reports on rerun")
+    overwrite = parser.add_mutually_exclusive_group()
+    overwrite.add_argument("--overwrite-reports", action="store_const", const=OVERWRITE_REPORTS,
+                           dest="discard_report", help="Replace existing declared SD reports before RUN")
+    overwrite.add_argument("--discard-report", metavar="ATTEMPT",
+                           help="Discard the named attempt’s SD reports on rerun")
     parser.add_argument("--close-series", action="store_true",
                         help="Restore or hand back while skipping only fixture phases that never started")
     parser.add_argument("phase")

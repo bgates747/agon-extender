@@ -13,6 +13,9 @@ import tempfile
 from olimex_reports import digest, publish, stat_file, sync_directory
 
 
+OVERWRITE_REPORTS = "existing"
+
+
 def replace_json(path, data):
     with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as tmp:
         json.dump(data, tmp)
@@ -42,6 +45,8 @@ class ReportSet:
             old = json.loads(self.state.read_text()) if self.state.exists() else {}
             present = {}
             if client is None:
+                if discard == OVERWRITE_REPORTS:
+                    raise ValueError("Overwrite requires UART access to the declared report files")
                 if not offboard or old.get("offboard") == offboard:
                     raise RuntimeError("Restage offboard with a fresh report-absence receipt")
             else:
@@ -50,27 +55,34 @@ class ReportSet:
             for path, metadata in present.items():
                 if metadata is None:
                     continue
+                if metadata[1] & 16:
+                    raise RuntimeError(f"Declared report path is a directory: {path}")
+                if discard == OVERWRITE_REPORTS or (
+                    discard and discard == old.get("token") and path in old.get("paths", [])
+                ):
+                    remove.append(path)
+                    continue
                 previous = Path(old.get("origin", ".")) / "workload.json"
-                if (metadata[1] & 16 or path not in old.get("paths", []) or
+                if (path not in old.get("paths", []) or
                         not fence or old.get("fence") != fence or not previous.is_file() or
                         (previous.parent / "reports-cleared.json").exists() or
                         json.loads(previous.read_text())["token"] != old.get("token")):
-                    raise RuntimeError(f"Preserve unidentified SD output {path}")
+                    raise RuntimeError(f"Unidentified SD output {path}. Use --overwrite-reports to replace it.")
                 ordinal = old["paths"].index(path)
                 if (previous.parent / f"report-{ordinal:02d}" / "cleaned.json").is_file():
-                    raise RuntimeError(f"Preserve newly appeared SD output {path}")
+                    raise RuntimeError(f"New SD output appeared at {path}. Use --overwrite-reports to replace it.")
                 durable = old.get("archives", {}).get(path)
                 if durable:
                     copy = Path(durable["file"])
                     if metadata[0] != durable["bytes"]:
-                        raise RuntimeError(f"Preserve changed SD output {path}")
+                        raise RuntimeError(f"SD output changed at {path}. Use --overwrite-reports to replace it.")
                     if not copy.is_file() or digest(copy) != durable["sha256"]:
                         durable = None
-                if not durable and discard != old["token"]:
-                    raise RuntimeError(f"Collect attempt {old['token']} first or explicitly discard it: {path}")
+                if not durable:
+                    raise RuntimeError(f"Collect attempt {old['token']} first or use --overwrite-reports: {path}")
                 remove.append(path)
             if remove:
-                publish(origin / "replace-reports.json", {"original": old["token"], "paths": remove,
+                publish(origin / "replace-reports.json", {"original": old.get("token"), "paths": remove,
                                                          "discard": discard})
                 for path in remove:
                     client.remove_file(path)
