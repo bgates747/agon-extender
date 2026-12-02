@@ -67,7 +67,7 @@ classification does not grant new execution or waive human acceptance.
 
 - [ ] **[REMOTE-009 — P4-staged fast mainboard transfers](docs/tasks/REMOTE-009.md)** — Bounded staged transfer and sequential-reader passes:1.1MB upload43.24s; new download43.57s versus250.92s matched control (5.759×), exact bytes and clean CLI/released custody. Faster listener accepted/installed with verified rollback, immutable archives and current tool selection. Paired production/version closeout and broader qualification remain; per-record UART replies remain explicit.
 - [x] **[REMOTE-010 — On-screen SD transfer progress](docs/tasks/REMOTE-010.md)** — Accepted and commissioned on Olimex.
-- [x] **[REMOTE-011 — Incremental SD staging for Olimex fixtures](docs/tasks/REMOTE-011.md)** — Qualified the incremental runner and corrected fixture on Olimex.
+- [ ] **[REMOTE-011 — Incremental SD staging for Olimex fixtures](docs/tasks/REMOTE-011.md)** — Mandatory managed staging passed offline. Review replacements and finish receipt migration before deployment.
 - [x] **[REMOTE-012 — Benchmark 512-byte UART1 upload exchanges](docs/tasks/REMOTE-012.md)** — Streaming accepted and released as v0.4.0. Resident ROM investigation complete.
 - [ ] **[REMOTE-013 — Seed Olimex incremental staging from the existing SD card](docs/tasks/REMOTE-013.md)** — Maintenance window closed; all owner dispositions recorded. Confirm Wolf’s next changed-build transfer.
 

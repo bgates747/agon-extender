@@ -119,9 +119,10 @@ revision with identical fixture pins should send zero fixture payload bytes.
 
 | ID | State | Proposed decision |
 | --- | --- | --- |
-| REMOTE-011-D01 | Accepted | Use an explicit opt-in managed SD directory for each project. |
+| REMOTE-011-D01 | Superseded | The initial pilot used opt-in managed staging. The rollout requires all Olimex projects to use managed staging. See REMOTE-011-007. |
 | REMOTE-011-D02 | Accepted | Keep one shared project-local receipt across task silos for each managed destination and card baseline. |
 | REMOTE-011-D03 | Accepted | Use the existing preflight as the host-only preview. |
+| REMOTE-011-D04 | Accepted | Allow multiple stores per project when they reduce UART traffic for the testing regime. Keep version history on the Pi5 in Git and the task silos. |
 
 
 ## Offline delivery
@@ -159,5 +160,100 @@ idle transfers and closed serial handles passed handback. Evidence is under
 lookup and the corrected fixture's derivation and continuation receipts.
 
 The runner and authoring guide are commissioned for project-local staging.
-The rollout directs each project to use one project-local receipt across
-its task silos and refresh queued packets before execution.
+The rollout directs task silos to share the receipt for each managed store
+and refresh queued packets before execution.
+
+## Managed staging is standard for every project
+
+Smith clarified on November 30, 2026 that every project using the Olimex SD
+card is to use managed staging. Each project owns its stable SD paths and
+one Pi5 receipt for each store on the card. New tasks, fresh run directories
+and test revisions inherit that bookkeeping. The commissioned runner still accepts
+packets with no managed staging binding. The next rollout closes that gap.
+
+- [ ] **REMOTE-011-007 — Apply the managed staging requirement across projects.**
+  Bind new and regenerated project jobs to the project's receipt. Reconcile
+  known staged files from completed receipts or offboard import. Update the
+  ledger when a write, rename or removal succeeds, including operations in
+  fresh run directories. Use a valid receipt for the identified card to
+  skip unchanged files without per-file `STAT`. Use targeted metadata to
+  resolve unknown destinations and interrupted transactions. Keep shared
+  firmware in the published firmware inventory and fixture reports in their
+  project-local report lifecycle. Migrate existing project bindings before
+  enforcing the requirement in preflight.
+
+### When to use multiple stores
+
+Use stable stores for current testing needs. A project can have several
+non-overlapping stores when that avoids UART transfers or repeated
+presence checks. For example, two jobs can keep active A/B working sets in
+separate stores and reuse either set under its own receipt. One batch can
+instead use separate arm directories within one store. Each job selects
+one store. Keep old revisions and test history in Git and Pi5 task silos.
+Use preflight's planned upload bytes to compare layouts. Use valid Pi5
+receipts so unchanged files need neither uploads nor per-file `STAT`.
+
+## Mandatory staging rollout
+
+Smith directed implementation and offline qualification on November 30,
+2026. Prepare the rollout in an isolated operator checkout. The shared
+checkout and physical card stay on the commissioned revision during offline
+work.
+
+- [x] **REMOTE-011-008 — Enforce the project binding.** New project jobs
+  must carry a project-local managed staging receipt. Fail preparation,
+  preflight and new stage dispatch for packets that omit it. Use the same
+  requirement for a PC-staged project. Preserve the existing read-only
+  verification, report collection, and safe production handback paths for
+  historical evidence. A legacy packet cannot start a new stage through
+  a continuation command.
+- [x] **REMOTE-011-009 — Reuse from the Pi5 receipt.** After the card
+  identity and receipt are established, perform zero per-file `STAT`
+  calls for unchanged managed inputs. Keep targeted checks for changed
+  paths, unmanaged collisions and outstanding transactions. Preserve
+  verified operations and update the receipt after confirmed mutations.
+- [ ] **REMOTE-011-010 — Migrate existing jobs.** Find active and queued
+  jobs and project authoring entry points. Reuse established project
+  roots and receipts. Generate replacement packets without rewriting
+  frozen packets or historical journals. Keep hard-coded fixture paths
+  bound in place when ownership permits. Record projects that still
+  need their card marker or a verified import. Never infer on-card
+  presence or hashes from an unverified host manifest.
+- [x] **REMOTE-011-011 — Qualify offline.** Exercise missing binding
+  refusal, stale packet and recovery behavior, unchanged and changed
+  plans, card mismatch, pending transactions, and PC-staged imports.
+  Preflight migrated packets against the exact replacement checkout.
+  Record any outstanding project dependencies before promotion.
+
+### Offline review
+
+The isolated runner changes at `9e303bb06d115e92a6cae892ab46ed23fc996c22`
+passed 202 host tests and all 14 bench runner regression cases.
+The policy update at `9f9a206d` adds guidance for multiple stores.
+Contract 1 packets with an existing managed binding retain their hashes
+and remain usable. `prepare-job --project-staging` adds the binding in a
+new packet. Historical recovery and report collection use their original
+evidence. An unmanaged packet cannot start staging or a new fixture run.
+
+The card marker fences reuse. Unchanged inputs produce neither uploads
+nor per-file `STAT`. The commissioned listener and FLASH tool use their
+Pi5 provisioning receipts. Metadata for unknown destinations, changed
+paths, reports and interrupted transactions remains targeted. The planner
+retires files only in directories where the packet declares inputs, so a
+job cannot delete the sibling directories of another task in the project.
+
+| Project | Offline disposition |
+| --- | --- |
+| Arcade | Four existing managed Rally packets passed. The two combined cadence arms now use their existing SD directories as stable paths. Arcade independently reproduced 16 reuses and zero payload bytes against receipt revision 792. A same-size module change planned one 11,906-byte upload and 15 reuses. The draft checked zero unchanged paths with `STAT`. |
+| FSIM | All three existing managed mapped-flight packets passed. Their plan keeps the seven recorded files outside the current fixture directory. |
+| Wolf | Regenerated the checkpoint packet for the current listener and the existing receipt. Preflight plans 67 reuses and zero uploads, renames or deletions. |
+| Nurples | Regenerated the Earth packet with the existing project template. The offboard plan passed. Normal staging correctly requires initialization and import of the card receipt. |
+| Extender | Prepared the authoring example under the established project root. The offboard plan passed. The card receipt is still uninitialized. |
+| Panes, M304/M305, Jukebox and MOS RX-006 | Existing receipts loaded with no pending operations. Retain their project bindings. |
+| Pi5 and Oryx managers | The shared template is ready. There were no fixture inputs to import. |
+
+Kept completed and historical packet bytes intact. Projects must
+confirm any relocation of an embedded SD path before regenerating an
+older fixture for live use. The migration results, hashes and preflight
+logs are under `agents/remote011/managed-stage-rollout/`. The shared
+checkout remains at `7ae804f4`. Smith requested review before deployment.
